@@ -100,6 +100,7 @@ object CommandHandler {
         val summary = command.action
         val app = ctx.applicationContext as App
         var result = CommandExecutor.execute(app, command.cmd)
+        var path = if (result.status == "started") "direct" else "direct-failed"
         if (result.status != "started" && command.action.startsWith("play_")) {
             // Direct background execution could not start playback (the
             // background foreground-service restriction). Retry once
@@ -114,8 +115,12 @@ object CommandHandler {
                 result = runCatching {
                     kotlinx.coroutines.withTimeout(15_000) { deferred.await() }
                 }.getOrDefault(result)
+                if (result.status == "started") path = "trampoline"
             }
         }
+        // Which start path carried the command is the v1 spike question;
+        // keep it observable in logcat and in the app's history.
+        Log.i(TAG, "command ${command.id} action=$summary path=$path status=${result.status}")
         PushStore.addHistory(
             ctx,
             HistoryEntry(

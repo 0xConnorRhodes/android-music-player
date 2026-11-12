@@ -42,7 +42,14 @@ if ! adb_e shell pm list packages | grep -q io.heckel.ntfy; then
     adb_e install -r "$NTFY_APK" >/dev/null
 fi
 adb_e shell pm grant io.heckel.ntfy android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
-e2e_launch io.heckel.ntfy
+# Launch ntfy once so its UnifiedPush connector initializes. monkey's
+# exit code is unreliable here, so resolve the launcher activity and
+# start it directly, non-fatally: the real gate is the app registering
+# an endpoint with the backend below.
+NTFY_ACT=$(adb_e shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER io.heckel.ntfy 2>/dev/null | tail -1 | tr -d '\r')
+if [ -n "$NTFY_ACT" ]; then
+    adb_e shell am start -n "$NTFY_ACT" >/dev/null 2>&1 || true
+fi
 sleep 4
 adb_e shell input keyevent HOME >/dev/null
 

@@ -116,9 +116,10 @@ from the woken process (result code 102). The shipped fallback is a
 full-screen-intent notification whose system launch opens the
 translucent trampoline: with the device asleep it wakes the screen,
 runs the command in the foreground where focus is granted, and
-starts playback - measured 11.2 s end to end cold (about 8 s of it
-the direct attempt's start-confirmation wait), 1.2 to 1.7 s warm via
-the direct path. One more spike-era fix: handlers finished but their
+starts playback - measured 11.2 s end to end cold with the original
+8 s start-confirmation wait (then cut to 4 s, putting the cold path
+at roughly 7 s), 1.2 to 1.7 s warm via the direct path, and 370 ms
+in the e2e run where the app was already warm. One more spike-era fix: handlers finished but their
 result reports sometimes never arrived when the process had been
 cold (cached-app freezer); undelivered reports now persist and flush
 on the next wake or app open. The trampoline needs the system's

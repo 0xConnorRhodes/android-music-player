@@ -23,7 +23,7 @@ if ! adb_e shell "test -f '/sdcard/Music/E2E Artist/First Album/01 - Alpha Tone.
             -metadata title="$title" -metadata artist="$artist" \
             -metadata album="$album" -metadata album_artist="$artist" \
             -metadata track="$no" -id3v2_version 3 "$tmp"
-        adb_e shell mkdir -p "/sdcard/Music/$(dirname "$rel")" >/dev/null
+        adb_e shell "mkdir -p '/sdcard/Music/$(dirname "$rel")'" >/dev/null
         adb_e push "$tmp" "/sdcard/Music/$rel" >/dev/null
     }
     seed "E2E Artist/First Album/01 - Alpha Tone.mp3" "Alpha Tone" "E2E Artist" "First Album" 1 440
@@ -42,23 +42,20 @@ e2e_tap_text "Alpha Tone"
 e2e_wait_text "Pause" 20
 e2e_screenshot 01-mini-player
 
-# Tap the mini player body (not the toggle): the row's left side opens
-# the full player. Find the title node in the mini bar and tap it.
-e2e_tap_text "Alpha Tone"
-e2e_wait_text "Repeat one" 20   # repeat one is the launch default
-e2e_assert_text "Beta Tone" || true  # next-up hint may or may not render
-e2e_screenshot 02-full-player-folded
-
-# Queue page: second page of the player overlay.
+# Open the player on its queue page via the mini player's queue button
+# (tapping the track title would hit the album row, not the mini bar).
 e2e_tap_text "Up Next queue"
 e2e_wait_text "Up Next" 20
 e2e_assert_text "Alpha Tone"
 e2e_assert_text "Beta Tone"
-e2e_screenshot 03-queue
+e2e_screenshot 02-queue
 
-# Pause from the full player, then close back to the library.
-adb_e shell input keyevent KEYCODE_BACK >/dev/null 2>&1 || true
-sleep 1
-e2e_tap_text "Close player" || adb_e shell input keyevent KEYCODE_BACK >/dev/null
+# Back to the player page: repeat one is the launch default.
+e2e_tap_text "Back to player"
+e2e_wait_text "Repeat one" 20
+e2e_screenshot 03-full-player-folded
+
+# Close back to the album.
+e2e_tap_text "Close player"
 e2e_wait_text "First Album" 20
 echo "02-playback OK"

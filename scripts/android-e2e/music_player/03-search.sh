@@ -19,8 +19,9 @@ e2e_wait_text "Playlists" 30
 e2e_tap_text "Tracks"
 e2e_wait_text "Alpha Tone" 20
 
-# Trigger 1: slow pull down starting inside the list (already at top).
-adb_e shell input swipe 540 500 540 1250 700 >/dev/null
+# Trigger 1: slow pull down on the list, already at its top (the
+# gesture shape proven by the Notes pull-down-search scenario).
+adb_e shell input swipe 540 700 540 1900 1600 >/dev/null
 sleep 1
 e2e_wait_text "Search songs, albums, artists" 15
 e2e_screenshot 01-search-open

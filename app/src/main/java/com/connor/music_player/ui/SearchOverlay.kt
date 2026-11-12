@@ -1,11 +1,9 @@
 package com.connor.music_player.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -38,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -103,16 +102,26 @@ fun SearchOverlay(
     }
 
     BackHandler(onBack = onDismiss)
-    AnimatedVisibility(
-        visible = visible,
-        enter = fadeIn(tween(180, easing = FastOutSlowInEasing)) +
-            slideInVertically(tween(180, easing = FastOutSlowInEasing)) { 48 }
+    // Entry animation via graphicsLayer on always-composed content.
+    // (AnimatedVisibility here crashed: it does not compose its content
+    // while invisible, so the LaunchedEffect's requestFocus() ran before
+    // the field's focusRequester modifier attached - FocusRequester not
+    // initialized, found by e2e 03-search.)
+    val entry by animateFloatAsState(
+        targetValue = if (visible) 1f else 0f,
+        animationSpec = tween(180, easing = FastOutSlowInEasing),
+        label = "searchEntry"
+    )
+    Surface(
+        shadowElevation = 8.dp,
+        color = MaterialTheme.colorScheme.background,
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                alpha = entry
+                translationY = (1f - entry) * 48.dp.toPx()
+            }
     ) {
-        Surface(
-            shadowElevation = 8.dp,
-            color = MaterialTheme.colorScheme.background,
-            modifier = Modifier.fillMaxSize()
-        ) {
             Column(Modifier.fillMaxSize()) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -289,7 +298,6 @@ fun SearchOverlay(
                 }
             }
         }
-    }
 }
 
 @Composable

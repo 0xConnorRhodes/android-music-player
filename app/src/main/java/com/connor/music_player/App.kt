@@ -72,7 +72,9 @@ class App : Application() {
             rescanAndPublish()
             sync.syncPlaylists()
         }
-        CatalogSyncWorker.schedule(this)
+        // A safety net only: a WorkManager scheduling failure (e.g. no
+        // initializer under Robolectric) must never take the app down.
+        runCatching { CatalogSyncWorker.schedule(this) }
         // Keep the now-playing position reasonably fresh while playing.
         applicationScope.launch {
             while (true) {

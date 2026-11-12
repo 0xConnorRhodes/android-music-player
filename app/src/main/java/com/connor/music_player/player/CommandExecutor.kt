@@ -109,7 +109,10 @@ object CommandExecutor {
         PlaybackService.startForCommand(app)
         if (!app.player.awaitReady()) return CommandResult.failed("player unavailable")
         app.player.playQueue(ids, startIndex, context)
-        return if (app.player.awaitPlaying(8_000)) {
+        // 4s is generous for a local file start; the focus-denied case
+        // (the usual background failure) settles as paused almost
+        // immediately, so a shorter wait mostly cuts fallback latency.
+        return if (app.player.awaitPlaying(4_000)) {
             CommandResult.STARTED
         } else {
             CommandResult.failed("playback did not start")

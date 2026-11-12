@@ -91,9 +91,40 @@ plus a catalog summary document (track count, timestamp, device,
 root); removals publish tombstones. A now_playing document tracks the
 current track, context, playing state, position, and queue, so
 the agent can answer "what's playing" and a future web player can read
-the same state. Publishing is best-effort and never blocks playback.
-SPIKE: playback start from a push-woken process - see the spike entry
-below, amended with the AVD result before release.
+the same state. Publishing is best-effort and never blocks playback;
+a WorkManager job republishes every six hours as a safety net.
+
+SPIKE RESULT (2026-11-12, AVD against the live backend): can a
+push-woken background process start playback headlessly? The signed
+command itself arrives in about a second and executes in-process,
+and while the app is warm the direct path starts playback in-process
+too (a foreground pause command reported in 278 ms; a warm play in
+1.7 s). From a genuinely cold state, no: Android's audio-focus
+hardening denies ExoPlayer's focus request for background apps
+(logcat: "Focus request DENIED ... AudioFocusManager ... procState"
+from AS.HardeningEnforcer, then "Audio focus request blocked by
+hardening"), so the player sits paused and never starts. Three
+successive barriers were found and fixed on the way: (1) Media3
+controller calls from the push thread threw "called from a wrong
+thread" - command execution now runs on the main dispatcher; (2) a
+foreground-service pre-start (startForegroundService; the service
+goes foreground on Media3's own notification id/channel in
+onStartCommand) is allowed from the wake but still does not satisfy
+the focus gate on this Android build, so it is kept only as a first
+attempt; (3) a plain startActivity for the trampoline is BAL-blocked
+from the woken process (result code 102). The shipped fallback is a
+full-screen-intent notification whose system launch opens the
+translucent trampoline: with the device asleep it wakes the screen,
+runs the command in the foreground where focus is granted, and
+starts playback - measured 11.2 s end to end cold (about 8 s of it
+the direct attempt's start-confirmation wait), 1.2 to 1.7 s warm via
+the direct path. One more spike-era fix: handlers finished but their
+result reports sometimes never arrived when the process had been
+cold (cached-app freezer); undelivered reports now persist and flush
+on the next wake or app open. The trampoline needs the system's
+full-screen notification permission for Music Player, a one-time
+Settings grant; without it the notification degrades to a tappable
+heads-up.
 
 Backend and the agent tooling: modules/music_player.py +
 music_player_api.py on the API service (devices, commands, results,

@@ -4,6 +4,8 @@ import androidx.media3.common.Player
 import com.connor.music_player.App
 import com.connor.music_player.data.QueueContext
 import com.connor.music_player.data.QueueContextType
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /** Outcome of one remote command: status is "started" or "failed". */
@@ -23,7 +25,17 @@ data class CommandResult(val status: String, val reason: String = "") {
  */
 object CommandExecutor {
 
-    suspend fun execute(app: App, cmd: JSONObject): CommandResult {
+    /**
+     * The MediaController is bound to the main looper, and Media3 throws
+     * "called from a wrong thread" for controller calls from anywhere
+     * else (found by the push spike: every direct in-process attempt
+     * failed on exactly this). The whole dispatch therefore runs on the
+     * main dispatcher; the awaits suspend rather than block.
+     */
+    suspend fun execute(app: App, cmd: JSONObject): CommandResult =
+        withContext(Dispatchers.Main) { executeOnMain(app, cmd) }
+
+    private suspend fun executeOnMain(app: App, cmd: JSONObject): CommandResult {
         val action = cmd.optString("action", "")
         return try {
             when (action) {

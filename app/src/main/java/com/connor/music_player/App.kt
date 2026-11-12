@@ -8,6 +8,7 @@ import com.connor.music_player.data.PlaylistStore
 import com.connor.music_player.data.QueueStore
 import com.connor.music_player.data.SettingsStore
 import com.connor.music_player.player.PlayerConnection
+import com.connor.music_player.sync.CatalogSyncWorker
 import com.connor.music_player.sync.CouchApi
 import com.connor.music_player.sync.SyncEngine
 import kotlinx.coroutines.CoroutineScope
@@ -71,6 +72,7 @@ class App : Application() {
             rescanAndPublish()
             sync.syncPlaylists()
         }
+        CatalogSyncWorker.schedule(this)
         // Keep the now-playing position reasonably fresh while playing.
         applicationScope.launch {
             while (true) {

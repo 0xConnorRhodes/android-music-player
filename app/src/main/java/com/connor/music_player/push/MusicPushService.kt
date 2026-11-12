@@ -106,6 +106,7 @@ object CommandHandler {
             // background foreground-service restriction). Retry once
             // through the translucent trampoline, which executes the
             // same command with the app in the foreground.
+            Log.i(TAG, "direct attempt failed for ${command.id}: ${result.reason}")
             val deferred = CommandRelay.register(command.id)
             val launched = runCatching {
                 ctx.startActivity(CommandTrampolineActivity.intent(ctx, command.id, command.cmd))

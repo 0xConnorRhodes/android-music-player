@@ -74,7 +74,7 @@ class LibraryStore(private val context: Context) {
 
     fun artistTracks(artist: String): List<Track> =
         _tracks.value.filter { it.albumArtist.equals(artist, ignoreCase = true) }
-            .sortedWith(compareBy<Track>({ it.album.lowercase() }, { it.discNumber ?: 0 }) + trackOrder)
+            .sortedWith(compareBy<Track>({ it.album.lowercase() }, { it.discNumber ?: 0 }).then(trackOrder))
 
     suspend fun scan(rootPath: String): ScanResult = withContext(Dispatchers.IO) {
         _scanning.value = true

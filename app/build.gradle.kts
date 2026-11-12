@@ -59,14 +59,14 @@ android {
             "MUSIC_PLAYER_TOKEN",
             forgeSecret("musicPlayerToken", """["music_player"]["appToken"]""")
         )
-        // Public half of the command-signing keypair. The private key lives
-        // only in sops (music_player/signingKey in secrets-main.yaml) and is
-        // held by the API backend; the app verifies with this constant.
-        // Filled in when the keypair is generated (see changelog v1).
+        // Public half of the command-signing keypair (generated
+        // 2026-11-12). The private key lives only in sops
+        // (music_player/signingKey in secrets-main.yaml) and is held by
+        // the API backend; the app verifies with this constant.
         buildConfigField(
             "String",
             "COMMAND_PUBLIC_KEY_B64",
-            "\"MUSIC_PLAYER_PUBKEY_PLACEHOLDER\""
+            "\"cJWi9knC9nCSTpNjjw+m21mauNNOw74bhRBQV+pF6H8=\""
         )
         // Content hash of the app source, passed by scripts/android-release
         // as -Papp.sourceHash. Baked into the APK so the release script can

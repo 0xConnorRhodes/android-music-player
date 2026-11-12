@@ -1,0 +1,356 @@
+package com.connor.music_player.player
+
+import android.content.ComponentName
+import android.content.Context
+import android.net.Uri
+import android.util.Log
+import androidx.core.content.ContextCompat
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.connor.music_player.data.QueueContext
+import com.connor.music_player.data.QueueStore
+import com.connor.music_player.data.SettingsStore
+import com.connor.music_player.data.Track
+import com.connor.music_player.tags.PlaybackContext
+import com.connor.music_player.tags.ReplayGain
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import java.io.File
+import kotlin.coroutines.resume
+
+/** What's loaded in the player, for now-playing UI and state publishing. */
+data class NowPlaying(
+    val relPath: String,
+    val title: String,
+    val artist: String,
+    val album: String,
+    val isPlaying: Boolean,
+    val durationMs: Long,
+    val artworkPath: String? = null
+)
+
+/**
+ * MediaController wrapper: owns the timeline (which mirrors QueueStore),
+ * repeat/shuffle state, the position ticker, and ReplayGain selection.
+ * Repeat one is the default state at every launch (Connor's usual
+ * listening); it is deliberately not persisted.
+ *
+ * Also the command path's actuator: [awaitReady] lets a caller in a
+ * freshly woken process wait for the controller, after which the play /
+ * transport / queue functions work exactly as they do from the UI.
+ */
+class PlayerConnection(
+    private val appContext: Context,
+    private val settings: SettingsStore,
+    private val queueStore: QueueStore,
+    private val trackFor: (String) -> Track?,
+    private val rootPath: () -> String,
+    private val onNowPlayingChanged: () -> Unit
+) {
+    private val _controller = MutableStateFlow<MediaController?>(null)
+    val controller: StateFlow<MediaController?> = _controller
+
+    private val _nowPlaying = MutableStateFlow<NowPlaying?>(null)
+    val nowPlaying: StateFlow<NowPlaying?> = _nowPlaying
+
+    private val _positionMs = MutableStateFlow(0L)
+    val positionMs: StateFlow<Long> = _positionMs
+
+    private val _repeatMode = MutableStateFlow(Player.REPEAT_MODE_ONE)
+    val repeatMode: StateFlow<Int> = _repeatMode
+
+    private val _shuffle = MutableStateFlow(false)
+    val shuffle: StateFlow<Boolean> = _shuffle
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var ticker: Job? = null
+    private var restored = false
+
+    fun connect() {
+        if (_controller.value != null) return
+        val token = SessionToken(appContext, ComponentName(appContext, PlaybackService::class.java))
+        val future = MediaController.Builder(appContext, token).buildAsync()
+        future.addListener({
+            try {
+                val c = future.get()
+                c.addListener(object : Player.Listener {
+                    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                        val idx = c.currentMediaItemIndex
+                        if (idx >= 0) queueStore.setCurrentIndex(idx)
+                        publish()
+                        updateReplayGain()
+                        onNowPlayingChanged()
+                    }
+
+                    override fun onIsPlayingChanged(isPlaying: Boolean) {
+                        publish()
+                        onNowPlayingChanged()
+                    }
+
+                    override fun onPlaybackStateChanged(playbackState: Int) {
+                        publish()
+                    }
+
+                    override fun onRepeatModeChanged(repeatMode: Int) {
+                        _repeatMode.value = repeatMode
+                        updateReplayGain()
+                        onNowPlayingChanged()
+                    }
+
+                    override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+                        _shuffle.value = shuffleModeEnabled
+                        updateReplayGain()
+                        onNowPlayingChanged()
+                    }
+
+                    override fun onEvents(player: Player, events: Player.Events) {
+                        publish()
+                    }
+                })
+                _controller.value = c
+                c.repeatMode = Player.REPEAT_MODE_ONE
+                _repeatMode.value = Player.REPEAT_MODE_ONE
+                restoreIfNeeded(c)
+                publish()
+                startTicker()
+            } catch (e: Exception) {
+                Log.w(TAG, "controller connect failed", e)
+            }
+        }, ContextCompat.getMainExecutor(appContext))
+    }
+
+    /** Suspend until the controller is connected (command path). */
+    suspend fun awaitReady(timeoutMs: Long = 10_000): Boolean {
+        connect()
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (_controller.value == null && System.currentTimeMillis() < deadline) {
+            delay(50)
+        }
+        return _controller.value != null
+    }
+
+    suspend fun awaitPlaying(timeoutMs: Long = 10_000): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            val np = _nowPlaying.value
+            if (np != null && np.isPlaying) return true
+            delay(100)
+        }
+        return _nowPlaying.value?.isPlaying == true
+    }
+
+    private fun restoreIfNeeded(c: MediaController) {
+        if (restored) return
+        restored = true
+        if (c.mediaItemCount > 0) return
+        val s = queueStore.state.value
+        if (s.items.isEmpty() || s.currentIndex < 0) return
+        val items = s.items.mapNotNull { id -> trackFor(id)?.let { mediaItem(it) } }
+        if (items.isEmpty()) return
+        c.setMediaItems(items, s.currentIndex.coerceIn(0, items.size - 1), 0)
+        c.prepare()
+    }
+
+    private fun mediaItem(track: Track): MediaItem {
+        val file = File(rootPath(), track.relPath)
+        val metadata = MediaMetadata.Builder()
+            .setTitle(track.title)
+            .setArtist(track.artist)
+            .setAlbumTitle(track.album)
+            .setAlbumArtist(track.albumArtist)
+            .apply {
+                track.artworkPath?.let { setArtworkUri(Uri.fromFile(File(it))) }
+            }
+            .build()
+        return MediaItem.Builder()
+            .setMediaId(track.relPath)
+            .setUri(Uri.fromFile(file))
+            .setMediaMetadata(metadata)
+            .build()
+    }
+
+    /** Load a whole context as the queue and start at [startIndex]. */
+    fun playQueue(ids: List<String>, startIndex: Int, context: QueueContext) {
+        val c = _controller.value ?: run { connect(); return }
+        val items = ids.mapNotNull { id -> trackFor(id)?.let { mediaItem(it) } }
+        if (items.isEmpty()) return
+        queueStore.setQueue(ids, startIndex, context)
+        c.setMediaItems(items, startIndex.coerceIn(0, items.size - 1), 0)
+        c.prepare()
+        c.play()
+        publish()
+        updateReplayGain()
+        onNowPlayingChanged()
+    }
+
+    fun playIndex(index: Int) {
+        val c = _controller.value ?: return
+        if (index in 0 until c.mediaItemCount) {
+            queueStore.setCurrentIndex(index)
+            c.seekTo(index, 0)
+            c.play()
+        }
+    }
+
+    fun togglePlayPause() {
+        val c = _controller.value ?: run { connect(); return }
+        if (c.isPlaying) c.pause() else {
+            c.prepare()
+            c.play()
+        }
+    }
+
+    fun pause() { _controller.value?.pause() }
+    fun resume() {
+        val c = _controller.value ?: run { connect(); return }
+        c.prepare()
+        c.play()
+    }
+    fun stopPlayback() {
+        val c = _controller.value ?: return
+        c.stop()
+        publish()
+        onNowPlayingChanged()
+    }
+    fun next() { _controller.value?.seekToNextMediaItem() }
+    fun previous() { _controller.value?.seekToPreviousMediaItem() }
+    fun seekTo(positionMs: Long) { _controller.value?.seekTo(positionMs) }
+
+    fun setRepeatMode(mode: Int) {
+        val c = _controller.value ?: return
+        c.repeatMode = mode
+        _repeatMode.value = mode
+        updateReplayGain()
+        onNowPlayingChanged()
+    }
+
+    fun cycleRepeatMode() {
+        val c = _controller.value ?: return
+        c.repeatMode = when (c.repeatMode) {
+            Player.REPEAT_MODE_ONE -> Player.REPEAT_MODE_ALL
+            Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_OFF
+            else -> Player.REPEAT_MODE_ONE
+        }
+        _repeatMode.value = c.repeatMode
+        updateReplayGain()
+    }
+
+    fun setShuffle(enabled: Boolean) {
+        val c = _controller.value ?: return
+        c.shuffleModeEnabled = enabled
+        _shuffle.value = enabled
+        updateReplayGain()
+    }
+
+    // --- Queue edits: controller timeline and QueueStore move together. ---
+
+    fun queuePlayNext(id: String) {
+        val c = _controller.value ?: return
+        val track = trackFor(id) ?: return
+        val at = queueStore.playNext(id)
+        c.addMediaItem(at, mediaItem(track))
+    }
+
+    fun queuePlayLast(id: String) {
+        val c = _controller.value ?: return
+        val track = trackFor(id) ?: return
+        queueStore.playLast(id)
+        c.addMediaItem(mediaItem(track))
+    }
+
+    fun queueRemoveAt(index: Int) {
+        val c = _controller.value ?: return
+        if (index !in 0 until c.mediaItemCount) return
+        queueStore.removeAt(index)
+        c.removeMediaItem(index)
+    }
+
+    fun queueMove(from: Int, to: Int) {
+        val c = _controller.value ?: return
+        if (from !in 0 until c.mediaItemCount || to !in 0 until c.mediaItemCount) return
+        queueStore.move(from, to)
+        c.moveMediaItem(from, to)
+    }
+
+    fun queueClear() {
+        val c = _controller.value ?: return
+        queueStore.clear()
+        c.clearMediaItems()
+        publish()
+        onNowPlayingChanged()
+    }
+
+    // --- State publishing and ReplayGain ---
+
+    private fun publish() {
+        val c = _controller.value
+        val item = c?.currentMediaItem
+        if (c == null || item == null) {
+            _nowPlaying.value = null
+            return
+        }
+        val track = trackFor(item.mediaId)
+        _nowPlaying.value = NowPlaying(
+            relPath = item.mediaId,
+            title = track?.title ?: item.mediaMetadata.title?.toString() ?: item.mediaId,
+            artist = track?.artist ?: item.mediaMetadata.artist?.toString() ?: "",
+            album = track?.album ?: item.mediaMetadata.albumTitle?.toString() ?: "",
+            isPlaying = c.isPlaying,
+            durationMs = if (c.duration == androidx.media3.common.C.TIME_UNSET) (track?.durationMs ?: 0) else c.duration,
+            artworkPath = track?.artworkPath
+        )
+        _positionMs.value = c.currentPosition.coerceAtLeast(0)
+    }
+
+    /** The SMART context for the current state of play. */
+    fun playbackContext(): PlaybackContext {
+        if (_repeatMode.value == Player.REPEAT_MODE_ONE) return PlaybackContext.REPEAT_ONE
+        val ctx = queueStore.context
+        if (ctx?.type == com.connor.music_player.data.QueueContextType.ALBUM && !_shuffle.value) {
+            return PlaybackContext.OWN_ALBUM
+        }
+        return PlaybackContext.OTHER
+    }
+
+    fun updateReplayGain() {
+        val c = _controller.value
+        val id = c?.currentMediaItem?.mediaId ?: queueStore.currentId()
+        val track = id?.let { trackFor(it) }
+        val db = if (track == null) 0f else ReplayGain.effectiveGainDb(
+            tags = track.replayGain,
+            mode = settings.replayGainMode.value,
+            context = playbackContext(),
+            preampWithDb = settings.preampWithDb.value,
+            preampWithoutDb = settings.preampWithoutDb.value
+        )
+        ReplayGainState.effectiveDb = db
+        ReplayGainState.linearGain = ReplayGain.dbToLinear(db)
+    }
+
+    private fun startTicker() {
+        ticker?.cancel()
+        ticker = scope.launch {
+            while (true) {
+                val c = _controller.value
+                if (c != null && c.isPlaying) {
+                    _positionMs.value = c.currentPosition.coerceAtLeast(0)
+                }
+                delay(500)
+            }
+        }
+    }
+
+    companion object {
+        private const val TAG = "PlayerConnection"
+    }
+}

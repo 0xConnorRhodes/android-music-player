@@ -1,0 +1,622 @@
+package com.connor.music_player.ui
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
+import androidx.compose.material.icons.filled.DragHandle
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.RepeatOne
+import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material3.Badge
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.media3.common.Player
+import com.connor.music_player.App
+import com.connor.music_player.tags.ReplayGain
+import kotlinx.coroutines.launch
+import kotlin.math.min
+
+/**
+ * The full player: an overlay over the current screen (not a nav
+ * destination), so the swipe-down dismiss reveals the live page
+ * mid-gesture. Finger-following in both directions: born at the finger
+ * when the mini bar's swipe-up births it (PlayerOpenDragMirror), and
+ * its own swipe-down tracks the finger and commits at the configurable
+ * dismiss distance (SettingsStore.dismissSwipeDp, 50/100/150/200,
+ * default 150). Two panes: the player and the Up Next queue.
+ */
+@Composable
+fun PlayerScreen(onBack: () -> Unit, initialPage: Int) {
+    val app = App.get()
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val screenH = with(density) { LocalConfiguration.current.screenHeightDp.dp.toPx() }
+    val dismissPx = with(density) { app.settings.dismissSwipeDp.collectAsState().value.dp.toPx() }
+
+    var page by rememberSaveable { mutableIntStateOf(initialPage) }
+
+    // Born at the drag position when the mini bar birthed us; otherwise
+    // at 0 (MainActivity's slide-in handles the entrance).
+    val dragY = remember {
+        Animatable(PlayerOpenDrag.fraction.value?.let { it * screenH } ?: 0f)
+    }
+    PlayerOpenDragMirror(dragY) { onBack() }
+
+    fun dismiss() {
+        scope.launch {
+            dragY.animateTo(screenH, tween(240))
+            onBack()
+        }
+    }
+
+    Surface(
+        color = MaterialTheme.colorScheme.background,
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer { translationY = dragY.value }
+            .pointerInput(dismissPx) {
+                detectVerticalDragGestures(
+                    onDragEnd = {
+                        if (dragY.value >= dismissPx) {
+                            dismiss()
+                        } else {
+                            scope.launch {
+                                dragY.animateTo(
+                                    0f,
+                                    spring(stiffness = Spring.StiffnessMediumLow)
+                                )
+                            }
+                        }
+                    },
+                    onDragCancel = {
+                        scope.launch {
+                            dragY.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow))
+                        }
+                    }
+                ) { change, dragAmount ->
+                    if (PlayerOpenDrag.fraction.value != null) return@detectVerticalDragGestures
+                    val next = (dragY.value + dragAmount).coerceIn(0f, screenH)
+                    if (dragAmount > 0 || dragY.value > 0f) {
+                        change.consume()
+                        scope.launch { dragY.snapTo(next) }
+                    }
+                }
+            }
+    ) {
+        if (page == 1) {
+            QueuePane(onShowPlayer = { page = 0 }, onCollapse = { dismiss() })
+        } else {
+            PlayerPane(onShowQueue = { page = 1 }, onCollapse = { dismiss() })
+        }
+    }
+}
+
+@Composable
+private fun PlayerPane(onShowQueue: () -> Unit, onCollapse: () -> Unit) {
+    val app = App.get()
+    val np by app.player.nowPlaying.collectAsState()
+    val position by app.player.positionMs.collectAsState()
+    val repeatMode by app.player.repeatMode.collectAsState()
+    val shuffle by app.player.shuffle.collectAsState()
+    val queueState by app.queue.state.collectAsState()
+    val rgMode by app.settings.replayGainMode.collectAsState()
+    val preampWith by app.settings.preampWithDb.collectAsState()
+    val preampWithout by app.settings.preampWithoutDb.collectAsState()
+
+    var seekDrag by remember { mutableStateOf<Float?>(null) }
+
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 4.dp)
+        ) {
+            IconButton(onClick = onCollapse) {
+                Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Close player")
+            }
+            Text(
+                queueState.context?.label ?: "",
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f)
+            )
+            Box {
+                IconButton(onClick = onShowQueue) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.PlaylistPlay,
+                        contentDescription = "Up Next queue"
+                    )
+                }
+                if (queueState.items.isNotEmpty()) {
+                    QueueCountBadge(
+                        queueState.items.size,
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 1.dp, end = 2.dp)
+                    )
+                }
+            }
+        }
+
+        val now = np
+        if (now == null) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("Nothing playing", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            return@Column
+        }
+
+        val track = app.library.track(now.relPath)
+        val gainDb = track?.let {
+            ReplayGain.effectiveGainDb(
+                it.replayGain, rgMode, app.player.playbackContext(), preampWith, preampWithout
+            )
+        } ?: 0f
+
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val sideBySide = maxWidth >= 480.dp && maxHeight <= 760.dp
+            if (sideBySide) {
+                Row(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+                    ArtworkPane(now.artworkPath, now.title, Modifier.weight(1f).fillMaxHeight())
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .padding(start = 16.dp),
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        TrackTitles(now.title, now.artist)
+                        SeekBar(
+                            positionMs = position,
+                            durationMs = now.durationMs,
+                            seekDrag = seekDrag,
+                            onDragChange = { seekDrag = it },
+                            onSeek = { app.player.seekTo(it) }
+                        )
+                        TransportRow(
+                            isPlaying = now.isPlaying,
+                            repeatMode = repeatMode,
+                            shuffle = shuffle,
+                            onToggle = { app.player.togglePlayPause() },
+                            onNext = { app.player.next() },
+                            onPrevious = { app.player.previous() },
+                            onCycleRepeat = { app.player.cycleRepeatMode() },
+                            onToggleShuffle = { app.player.setShuffle(!shuffle) }
+                        )
+                        GainLabel(gainDb)
+                    }
+                }
+            } else {
+                Column(Modifier.fillMaxSize().padding(horizontal = 24.dp)) {
+                    // The artwork pane is the flexible element: any space
+                    // pressure lands here, never on the controls.
+                    ArtworkPane(now.artworkPath, now.title, Modifier.weight(1f).fillMaxWidth())
+                    TrackTitles(now.title, now.artist)
+                    SeekBar(
+                        positionMs = position,
+                        durationMs = now.durationMs,
+                        seekDrag = seekDrag,
+                        onDragChange = { seekDrag = it },
+                        onSeek = { app.player.seekTo(it) }
+                    )
+                    TransportRow(
+                        isPlaying = now.isPlaying,
+                        repeatMode = repeatMode,
+                        shuffle = shuffle,
+                        onToggle = { app.player.togglePlayPause() },
+                        onNext = { app.player.next() },
+                        onPrevious = { app.player.previous() },
+                        onCycleRepeat = { app.player.cycleRepeatMode() },
+                        onToggleShuffle = { app.player.setShuffle(!shuffle) }
+                    )
+                    GainLabel(gainDb)
+                    Spacer(Modifier.height(12.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArtworkPane(artworkPath: String?, title: String, modifier: Modifier) {
+    Box(
+        modifier = modifier.clipToBounds(),
+        contentAlignment = Alignment.Center
+    ) {
+        BoxWithConstraints {
+            val size = min(maxWidth, maxHeight)
+            if (size >= 48.dp) {
+                TrackArtwork(
+                    artworkPath = artworkPath,
+                    title = title,
+                    cornerRadius = 12.dp,
+                    modifier = Modifier.size(size)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrackTitles(title: String, artist: String) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        Text(
+            title,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.titleLarge
+        )
+        Text(
+            artist,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun SeekBar(
+    positionMs: Long,
+    durationMs: Long,
+    seekDrag: Float?,
+    onDragChange: (Float?) -> Unit,
+    onSeek: (Long) -> Unit
+) {
+    val fraction = if (durationMs > 0) {
+        seekDrag ?: (positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    Column(Modifier.fillMaxWidth()) {
+        Slider(
+            value = fraction,
+            onValueChange = { onDragChange(it) },
+            onValueChangeFinished = {
+                seekDrag?.let { onSeek((it * durationMs).toLong()) }
+                onDragChange(null)
+            },
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row(Modifier.fillMaxWidth()) {
+            Text(
+                formatDuration(if (seekDrag != null) (seekDrag * durationMs).toLong() else positionMs),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                formatDuration(durationMs),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun TransportRow(
+    isPlaying: Boolean,
+    repeatMode: Int,
+    shuffle: Boolean,
+    onToggle: () -> Unit,
+    onNext: () -> Unit,
+    onPrevious: () -> Unit,
+    onCycleRepeat: () -> Unit,
+    onToggleShuffle: () -> Unit
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp)
+    ) {
+        IconButton(onClick = onToggleShuffle) {
+            Icon(
+                Icons.Filled.Shuffle,
+                contentDescription = if (shuffle) "Shuffle on" else "Shuffle off",
+                tint = if (shuffle) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
+            )
+        }
+        IconButton(onClick = onPrevious, modifier = Modifier.size(56.dp)) {
+            Icon(Icons.Filled.SkipPrevious, contentDescription = "Previous track",
+                modifier = Modifier.size(36.dp))
+        }
+        FilledIconButton(
+            onClick = onToggle,
+            modifier = Modifier.size(76.dp),
+            shape = CircleShape,
+            colors = IconButtonDefaults.filledIconButtonColors(
+                containerColor = MaterialTheme.colorScheme.primary
+            )
+        ) {
+            Icon(
+                if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                contentDescription = if (isPlaying) "Pause" else "Play",
+                modifier = Modifier.size(40.dp)
+            )
+        }
+        IconButton(onClick = onNext, modifier = Modifier.size(56.dp)) {
+            Icon(Icons.Filled.SkipNext, contentDescription = "Next track",
+                modifier = Modifier.size(36.dp))
+        }
+        IconButton(onClick = onCycleRepeat) {
+            when (repeatMode) {
+                Player.REPEAT_MODE_ONE -> Icon(
+                    Icons.Filled.RepeatOne, contentDescription = "Repeat one",
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                Player.REPEAT_MODE_ALL -> Icon(
+                    Icons.Filled.Repeat, contentDescription = "Repeat queue",
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                else -> Icon(
+                    Icons.Filled.Repeat, contentDescription = "Repeat off",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GainLabel(gainDb: Float) {
+    if (gainDb != 0f) {
+        Text(
+            "ReplayGain %+.1f dB".format(gainDb),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.fillMaxWidth(),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun QueuePane(onShowPlayer: () -> Unit, onCollapse: () -> Unit) {
+    val app = App.get()
+    val queueState by app.queue.state.collectAsState()
+    val np by app.player.nowPlaying.collectAsState()
+    val listState = rememberLazyListState()
+    val reorder = rememberReorderState(listState) { from, to -> app.player.queueMove(from, to) }
+
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 4.dp)
+        ) {
+            IconButton(onClick = onCollapse) {
+                Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Close player")
+            }
+            Column(Modifier.weight(1f)) {
+                Text("Up Next", style = MaterialTheme.typography.titleMedium)
+                queueState.context?.label?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            androidx.compose.material3.TextButton(onClick = { app.player.queueClear() }) {
+                Text("Clear")
+            }
+            IconButton(onClick = onShowPlayer) {
+                Icon(Icons.Filled.PlayArrow, contentDescription = "Back to player")
+            }
+        }
+        if (queueState.items.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("The queue is empty", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            return@Column
+        }
+        LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+            itemsIndexed(queueState.items, key = { index, id -> "$index:$id" }) { index, id ->
+                val track = app.library.track(id)
+                val isCurrent = index == queueState.currentIndex
+                val dismissState = rememberSwipeToDismissBoxState(
+                    confirmValueChange = { value ->
+                        if (value != SwipeToDismissBoxValue.Settled) {
+                            app.player.queueRemoveAt(index)
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                )
+                SwipeToDismissBox(
+                    state = dismissState,
+                    backgroundContent = {
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .background(MaterialTheme.colorScheme.errorContainer)
+                        )
+                    },
+                    modifier = reorder.itemModifier(index)
+                ) {
+                    Surface(color = MaterialTheme.colorScheme.background) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    if (isCurrent) {
+                                        MaterialTheme.colorScheme.surfaceContainerHigh
+                                    } else {
+                                        MaterialTheme.colorScheme.background
+                                    }
+                                )
+                                .padding(horizontal = 8.dp, vertical = 6.dp)
+                        ) {
+                            Icon(
+                                Icons.Filled.DragHandle,
+                                contentDescription = "Reorder",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = reorder.handleModifier(index).padding(4.dp)
+                            )
+                            TrackArtwork(
+                                artworkPath = track?.artworkPath,
+                                title = track?.title ?: id,
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .androidx.compose.foundation.clickable {
+                                        app.player.playIndex(index)
+                                    }
+                            )
+                            Column(
+                                Modifier
+                                    .weight(1f)
+                                    .padding(horizontal = 10.dp)
+                                    .androidx.compose.foundation.clickable {
+                                        app.player.playIndex(index)
+                                    }
+                            ) {
+                                Text(
+                                    track?.title ?: id.substringAfterLast('/'),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (isCurrent) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    }
+                                )
+                                Text(
+                                    track?.artist ?: "",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (isCurrent && np?.isPlaying == true) {
+                                Icon(
+                                    Icons.Filled.Pause,
+                                    contentDescription = "Now playing",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(end = 8.dp)
+                                )
+                            }
+                            QueueItemMenu(
+                                onPlayNext = {
+                                    // Move (or insert) right after current.
+                                    if (index != queueState.currentIndex) {
+                                        app.player.queueMove(
+                                            index,
+                                            (queueState.currentIndex + 1).coerceAtMost(queueState.items.size - 1)
+                                        )
+                                    }
+                                },
+                                onPlayLast = {
+                                    app.player.queueMove(index, queueState.items.size - 1)
+                                },
+                                onRemove = { app.player.queueRemoveAt(index) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QueueItemMenu(
+    onPlayNext: () -> Unit,
+    onPlayLast: () -> Unit,
+    onRemove: () -> Unit
+) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }) {
+            Icon(Icons.Filled.MoreVert, contentDescription = "Queue item options")
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(
+                text = { Text("Play next") },
+                onClick = { open = false; onPlayNext() }
+            )
+            DropdownMenuItem(
+                text = { Text("Play last") },
+                onClick = { open = false; onPlayLast() }
+            )
+            DropdownMenuItem(
+                text = { Text("Remove from queue") },
+                onClick = { open = false; onRemove() }
+            )
+        }
+    }
+}

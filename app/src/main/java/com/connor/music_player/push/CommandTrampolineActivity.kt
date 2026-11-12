@@ -33,18 +33,71 @@ object CommandRelay {
 }
 
 /**
+ * Launches the trampoline activity past Android's background activity
+ * launch (BAL) block. A plain startActivity from a push-woken process
+ * is BAL_BLOCKed (spike evidence in the changelog), but a full-screen
+ * intent notification is launched by the system with BAL allowance -
+ * the alarm/call mechanism. With the FSI permission not granted (or
+ * notifications off) this degrades to a heads-up notification the user
+ * taps, or to nothing, and the handler simply reports the direct
+ * failure after its wait.
+ */
+object TrampolineLauncher {
+    const val NOTIFICATION_ID = 4711
+    private const val CHANNEL_ID = "remote_commands"
+
+    fun launch(ctx: Context, commandId: String, cmd: JSONObject): Boolean {
+        val nm = ctx.getSystemService(android.app.NotificationManager::class.java)
+        if (nm.getNotificationChannel(CHANNEL_ID) == null) {
+            nm.createNotificationChannel(
+                android.app.NotificationChannel(
+                    CHANNEL_ID,
+                    "Remote commands",
+                    android.app.NotificationManager.IMPORTANCE_HIGH
+                )
+            )
+        }
+        val intent = CommandTrampolineActivity.intent(ctx, commandId, cmd)
+        val pendingIntent = android.app.PendingIntent.getActivity(
+            ctx,
+            commandId.hashCode(),
+            intent,
+            android.app.PendingIntent.FLAG_IMMUTABLE or
+                android.app.PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val notification = androidx.core.app.NotificationCompat.Builder(ctx, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_media_play)
+            .setContentTitle("Playing your request")
+            .setContentText("Remote command from the agent")
+            .setPriority(androidx.core.app.NotificationCompat.PRIORITY_HIGH)
+            .setCategory(androidx.core.app.NotificationCompat.CATEGORY_CALL)
+            .setContentIntent(pendingIntent)
+            .setFullScreenIntent(pendingIntent, true)
+            .setAutoCancel(true)
+            .build()
+        return runCatching {
+            nm.notify(NOTIFICATION_ID, notification)
+            true
+        }.getOrDefault(false)
+    }
+}
+
+/**
  * The trampoline fallback for remote play commands: a translucent
  * activity that exists only to put the app in the foreground while the
  * command executes, then finishes immediately. The push handler routes
  * a command here when direct background execution fails to start
- * playback (the Android background foreground-service restriction);
- * see the v1 spike notes in the changelog for which path carries a
- * command on a woken process.
+ * playback; see the v1 spike notes in the changelog for the evidence.
  */
 class CommandTrampolineActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Dismiss the full-screen-intent notification that woke us.
+        runCatching {
+            getSystemService(android.app.NotificationManager::class.java)
+                .cancel(TrampolineLauncher.NOTIFICATION_ID)
+        }
         val commandId = intent.getStringExtra(EXTRA_COMMAND_ID) ?: ""
         val cmdJson = intent.getStringExtra(EXTRA_CMD_JSON) ?: ""
         lifecycleScope.launch {

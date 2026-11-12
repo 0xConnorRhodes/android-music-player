@@ -106,19 +106,18 @@ object CommandHandler {
         var result = CommandExecutor.execute(app, command.cmd)
         var path = if (result.status == "started") "direct" else "direct-failed"
         if (result.status != "started" && command.action.startsWith("play_")) {
-            // Direct background execution could not start playback (the
-            // background foreground-service restriction). Retry once
-            // through the translucent trampoline, which executes the
-            // same command with the app in the foreground.
+            // Direct background execution could not start playback:
+            // audio-focus hardening denies focus to background apps, so
+            // the player never unpauses. Fall back to the trampoline,
+            // launched through a full-screen-intent notification (a
+            // plain startActivity is BAL-blocked from a woken process).
+            // The trampoline runs the same command with the app in the
+            // foreground, where focus is granted.
             Log.i(TAG, "direct attempt failed for ${command.id}: ${result.reason}")
             val deferred = CommandRelay.register(command.id)
-            val launched = runCatching {
-                ctx.startActivity(CommandTrampolineActivity.intent(ctx, command.id, command.cmd))
-                true
-            }.getOrDefault(false)
-            if (launched) {
+            if (TrampolineLauncher.launch(ctx, command.id, command.cmd)) {
                 result = runCatching {
-                    kotlinx.coroutines.withTimeout(15_000) { deferred.await() }
+                    kotlinx.coroutines.withTimeout(20_000) { deferred.await() }
                 }.getOrDefault(result)
                 if (result.status == "started") path = "trampoline"
             }

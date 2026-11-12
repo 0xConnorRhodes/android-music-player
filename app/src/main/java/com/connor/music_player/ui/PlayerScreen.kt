@@ -5,6 +5,7 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -285,7 +286,7 @@ private fun ArtworkPane(artworkPath: String?, title: String, modifier: Modifier)
         contentAlignment = Alignment.Center
     ) {
         BoxWithConstraints {
-            val size = min(maxWidth, maxHeight)
+            val size = if (maxWidth < maxHeight) maxWidth else maxHeight
             if (size >= 48.dp) {
                 TrackArtwork(
                     artworkPath = artworkPath,
@@ -531,7 +532,7 @@ private fun QueuePane(onShowPlayer: () -> Unit, onCollapse: () -> Unit) {
                                 title = track?.title ?: id,
                                 modifier = Modifier
                                     .size(44.dp)
-                                    .androidx.compose.foundation.clickable {
+                                    .clickable {
                                         app.player.playIndex(index)
                                     }
                             )
@@ -539,7 +540,7 @@ private fun QueuePane(onShowPlayer: () -> Unit, onCollapse: () -> Unit) {
                                 Modifier
                                     .weight(1f)
                                     .padding(horizontal = 10.dp)
-                                    .androidx.compose.foundation.clickable {
+                                    .clickable {
                                         app.player.playIndex(index)
                                     }
                             ) {

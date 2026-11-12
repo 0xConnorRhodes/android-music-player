@@ -150,22 +150,15 @@ private fun AppNav() {
                 pullState,
                 Modifier.align(Alignment.TopCenter)
             )
-            AnimatedVisibility(
-                visible = playerOpen,
-                enter = if (playerOpenFromDrag) EnterTransition.None
-                else slideInVertically(tween(300, easing = FastOutSlowInEasing)) { it },
-                exit = ExitTransition.None
-            ) {
-                key(playerOpenPage) {
-                    PlayerScreen(
-                        onBack = {
-                            playerOpen = false
-                            playerOpenFromDrag = false
-                        },
-                        initialPage = playerOpenPage
-                    )
+            PlayerOverlayHost(
+                open = playerOpen,
+                fromDrag = playerOpenFromDrag,
+                page = playerOpenPage,
+                onBack = {
+                    playerOpen = false
+                    playerOpenFromDrag = false
                 }
-            }
+            )
             if (searchOpen) {
                 SearchOverlay(
                     onDismiss = { searchOpen = false },
@@ -178,6 +171,30 @@ private fun AppNav() {
             }
         }
         MiniPlayer(onOpenPlayer = openPlayer, onOpenQueue = openQueue)
+    }
+}
+
+/**
+ * The player overlay, hoisted out of AppNav's Column: inside the Column
+ * the AnimatedVisibility call binds the ColumnScope overload and fails
+ * to compile. Same behavior, no implicit ColumnScope receiver here.
+ */
+@Composable
+private fun PlayerOverlayHost(
+    open: Boolean,
+    fromDrag: Boolean,
+    page: Int,
+    onBack: () -> Unit
+) {
+    AnimatedVisibility(
+        visible = open,
+        enter = if (fromDrag) EnterTransition.None
+        else slideInVertically(tween(300, easing = FastOutSlowInEasing)) { it },
+        exit = ExitTransition.None
+    ) {
+        key(page) {
+            PlayerScreen(onBack = onBack, initialPage = page)
+        }
     }
 }
 

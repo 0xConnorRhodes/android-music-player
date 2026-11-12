@@ -74,7 +74,7 @@ class LibraryStore(private val context: Context) {
 
     fun artistTracks(artist: String): List<Track> =
         _tracks.value.filter { it.albumArtist.equals(artist, ignoreCase = true) }
-            .sortedWith(compareBy({ it.album.lowercase() }, { it.discNumber ?: 0 }) + trackOrder)
+            .sortedWith(compareBy<Track>({ it.album.lowercase() }, { it.discNumber ?: 0 }) + trackOrder)
 
     suspend fun scan(rootPath: String): ScanResult = withContext(Dispatchers.IO) {
         _scanning.value = true
@@ -130,7 +130,7 @@ class LibraryStore(private val context: Context) {
             }
             val removed = previous.keys - result.map { it.relPath }.toSet()
             val sorted = result.sortedWith(
-                compareBy({ it.albumArtist.lowercase() }, { it.album.lowercase() }) + trackOrder
+                compareBy<Track>({ it.albumArtist.lowercase() }, { it.album.lowercase() }) + trackOrder
             )
             _tracks.value = sorted
             persistIndex(sorted)

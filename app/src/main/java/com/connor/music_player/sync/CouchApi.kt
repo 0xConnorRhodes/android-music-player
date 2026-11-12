@@ -110,20 +110,26 @@ class CouchApi(
                 revs[doc.getString("_id")]?.let { body.put("_rev", it.getString("_rev")) }
                 arr.put(body)
             }
-            val req = Request.Builder()
-                .url("$base/_bulk_docs")
-                .header("Authorization", auth)
-                .post(JSONObject().put("docs", arr).toString().toRequestBody(jsonType))
-                .build()
-            client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) continue
-                val results = JSONArray(resp.body!!.string())
-                for (i in 0 until results.length()) {
-                    if (results.getJSONObject(i).optBoolean("ok")) accepted++
-                }
-            }
+            accepted += postBulkChunk(arr)
         }
         return accepted
+    }
+
+    private fun postBulkChunk(arr: JSONArray): Int {
+        val req = Request.Builder()
+            .url("$base/_bulk_docs")
+            .header("Authorization", auth)
+            .post(JSONObject().put("docs", arr).toString().toRequestBody(jsonType))
+            .build()
+        client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return 0
+            val results = JSONArray(resp.body!!.string())
+            var ok = 0
+            for (i in 0 until results.length()) {
+                if (results.getJSONObject(i).optBoolean("ok")) ok++
+            }
+            return ok
+        }
     }
 
     companion object {

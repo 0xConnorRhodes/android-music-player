@@ -130,7 +130,7 @@ class LibraryStore(private val context: Context) {
             }
             val removed = previous.keys - result.map { it.relPath }.toSet()
             val sorted = result.sortedWith(
-                compareBy<Track>({ it.albumArtist.lowercase() }, { it.album.lowercase() }) + trackOrder
+                compareBy<Track>({ it.albumArtist.lowercase() }, { it.album.lowercase() }).then(trackOrder)
             )
             _tracks.value = sorted
             persistIndex(sorted)

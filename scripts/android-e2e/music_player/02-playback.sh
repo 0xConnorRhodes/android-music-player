@@ -15,7 +15,7 @@ adb_e shell appops set --uid "$PKG" MANAGE_EXTERNAL_STORAGE allow >/dev/null 2>&
     || adb_e shell cmd appops set --uid "$PKG" MANAGE_EXTERNAL_STORAGE allow >/dev/null
 
 # Seed if 01 did not run first in this AVD.
-if ! adb_e shell test -f "/sdcard/Music/E2E Artist/First Album/01 - Alpha Tone.mp3"; then
+if ! adb_e shell "test -f '/sdcard/Music/E2E Artist/First Album/01 - Alpha Tone.mp3'"; then
     seed() {
         local rel="$1" title="$2" artist="$3" album="$4" no="$5" freq="$6"
         local tmp="/tmp/e2e-music-seed.mp3"

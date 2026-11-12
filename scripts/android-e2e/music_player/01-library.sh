@@ -27,7 +27,7 @@ seed() { # RELPATH TITLE ARTIST ALBUM TRACKNO FREQ
         -metadata title="$title" -metadata artist="$artist" \
         -metadata album="$album" -metadata album_artist="$artist" \
         -metadata track="$no" -id3v2_version 3 "$tmp"
-    adb_e shell mkdir -p "/sdcard/Music/$(dirname "$rel")" >/dev/null
+    adb_e shell "mkdir -p '/sdcard/Music/$(dirname "$rel")'" >/dev/null
     adb_e push "$tmp" "/sdcard/Music/$rel" >/dev/null
 }
 seed "E2E Artist/First Album/01 - Alpha Tone.mp3" "Alpha Tone" "E2E Artist" "First Album" 1 440

@@ -95,4 +95,53 @@ object PushStore {
         val arr = JSONArray().apply { current.forEach { put(it.toJson()) } }
         prefs(ctx).edit().putString(KEY_HISTORY, arr.toString()).apply()
     }
+
+    // --- result reports that could not be delivered -------------------
+    // A push-woken process can be frozen by the cached-app freezer
+    // before its result POST completes (v1 spike: handlers finished,
+    // reports never arrived). Undelivered reports persist here and are
+    // flushed on the next wake or app open, the same re-ship-until-
+    // confirmed pattern as push registration.
+
+    private const val KEY_PENDING_REPORTS = "pending_reports_json"
+
+    data class PendingReport(val commandId: String, val status: String, val reason: String)
+
+    fun queueReport(ctx: Context, report: PendingReport) {
+        val current = pendingReports(ctx).filter { it.commandId != report.commandId }
+            .toMutableList()
+        current.add(report)
+        val arr = JSONArray().apply {
+            current.forEach {
+                put(
+                    JSONObject().put("id", it.commandId).put("status", it.status)
+                        .put("reason", it.reason)
+                )
+            }
+        }
+        prefs(ctx).edit().putString(KEY_PENDING_REPORTS, arr.toString()).apply()
+    }
+
+    fun pendingReports(ctx: Context): List<PendingReport> {
+        val raw = prefs(ctx).getString(KEY_PENDING_REPORTS, null) ?: return emptyList()
+        val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
+        return (0 until arr.length()).mapNotNull {
+            arr.optJSONObject(it)?.let { o ->
+                PendingReport(o.optString("id"), o.optString("status"), o.optString("reason"))
+            }
+        }
+    }
+
+    fun removePendingReport(ctx: Context, commandId: String) {
+        val current = pendingReports(ctx).filter { it.commandId != commandId }
+        val arr = JSONArray().apply {
+            current.forEach {
+                put(
+                    JSONObject().put("id", it.commandId).put("status", it.status)
+                        .put("reason", it.reason)
+                )
+            }
+        }
+        prefs(ctx).edit().putString(KEY_PENDING_REPORTS, arr.toString()).apply()
+    }
 }

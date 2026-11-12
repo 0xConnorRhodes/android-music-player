@@ -5,6 +5,7 @@ import android.content.Context
 import android.util.Log
 import com.connor.music_player.App
 import com.connor.music_player.player.CommandExecutor
+import com.connor.music_player.player.CommandResult
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -87,6 +88,9 @@ object CommandHandler {
 
     suspend fun handle(ctx: Context, raw: String, nowMs: Long = System.currentTimeMillis()) {
         val deviceId = PushStore.deviceId(ctx)
+        // Deliver any reports earlier wakes could not get out (the
+        // process may have been frozen before their POSTs completed).
+        flushPendingReports(ctx, deviceId)
         val command = try {
             SignedCommand.parse(raw, nowMs, deviceId, isUsed = { PushStore.isUsed(ctx, it) })
         } catch (e: Reject) {
@@ -129,6 +133,25 @@ object CommandHandler {
                 if (result.status == "started") "started" else "failed: ${result.reason}"
             )
         )
-        ApiClient.reportResult(command.id, deviceId, result.status, result.reason)
+        report(ctx, command.id, deviceId, result)
+    }
+
+    /** Report now; if the POST does not land, persist and retry on the
+     *  next wake or app open (see PushStore's pending reports). */
+    private fun report(ctx: Context, commandId: String, deviceId: String, result: CommandResult) {
+        if (!ApiClient.reportResult(commandId, deviceId, result.status, result.reason)) {
+            PushStore.queueReport(
+                ctx,
+                PushStore.PendingReport(commandId, result.status, result.reason)
+            )
+        }
+    }
+
+    fun flushPendingReports(ctx: Context, deviceId: String = PushStore.deviceId(ctx)) {
+        for (pending in PushStore.pendingReports(ctx)) {
+            if (ApiClient.reportResult(pending.commandId, deviceId, pending.status, pending.reason)) {
+                PushStore.removePendingReport(ctx, pending.commandId)
+            }
+        }
     }
 }

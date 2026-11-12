@@ -44,7 +44,10 @@ object CommandExecutor {
                 "play_album" -> playAlbum(app, cmd)
                 "play_artist" -> playArtist(app, cmd)
                 "pause" -> transport(app) { it.pause() }
-                "resume" -> transport(app) { it.resume() }
+                "resume" -> {
+                    PlaybackService.startForCommand(app)
+                    transport(app) { it.resume() }
+                }
                 "next" -> transport(app) { it.next() }
                 "previous" -> transport(app) { it.previous() }
                 "stop" -> transport(app) { it.stopPlayback() }
@@ -100,6 +103,10 @@ object CommandExecutor {
         context: QueueContext
     ): CommandResult {
         if (ids.isEmpty()) return CommandResult.failed("nothing to play")
+        // Pre-start the service in foreground mode: from a background
+        // state ExoPlayer's audio-focus request is denied and playback
+        // silently never begins (v1 spike finding).
+        PlaybackService.startForCommand(app)
         if (!app.player.awaitReady()) return CommandResult.failed("player unavailable")
         app.player.playQueue(ids, startIndex, context)
         return if (app.player.awaitPlaying(8_000)) {

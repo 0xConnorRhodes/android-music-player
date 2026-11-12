@@ -72,6 +72,9 @@ class App : Application() {
             rescanAndPublish()
             sync.syncPlaylists()
         }
+        applicationScope.launch {
+            com.connor.music_player.push.CommandHandler.flushPendingReports(this@App)
+        }
         // A safety net only: a WorkManager scheduling failure (e.g. no
         // initializer under Robolectric) must never take the app down.
         runCatching { CatalogSyncWorker.schedule(this) }

@@ -13,7 +13,7 @@ import java.security.MessageDigest
  * formulas are fast enough.
  *
  * Pinned by the RFC 8032 test vectors and by shared vectors with the
- * backend signer (apps/api-example-com/tests/launcher_vectors.json)
+ * backend signer (apps/api-example-com/tests/signed_push_vectors.json)
  * in Ed25519Test.
  */
 object Ed25519 {

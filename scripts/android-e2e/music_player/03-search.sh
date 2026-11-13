@@ -61,8 +61,14 @@ adb_e shell input swipe 1038 700 1038 1900 1600 >/dev/null
 sleep 1
 e2e_wait_text "Search songs, albums, artists" 15
 e2e_screenshot 05-search-open-unfolded
+# Two BACKs: the first hides the soft keyboard, the second dismisses
+# the overlay itself.
 adb_e shell input keyevent BACK
 sleep 1
+if e2e_text_on_screen "Search songs, albums, artists"; then
+    adb_e shell input keyevent BACK
+    sleep 1
+fi
 e2e_tap_text "Up Next queue"
 e2e_wait_text "Up Next" 20
 e2e_tap_text "Back to player"

@@ -95,8 +95,8 @@ e2e_screenshot 06-shade-media-notification
 # avoid dumps while the panel is up: the panel's seek waveform
 # animates continuously while playing, the UI never idles, and
 # uiautomator dumps fail against it. Panel layout on this AOSP image
-# (1080x2400): transport cluster right of center, Pause at ~(995,715).
-adb_e shell input tap 995 715 >/dev/null
+# (1080x2400): the Pause button's measured center is ~(926,788).
+adb_e shell input tap 926 788 >/dev/null
 sleep 1
 e2e_screenshot 07-paused-from-notification
 adb_e shell cmd statusbar collapse >/dev/null

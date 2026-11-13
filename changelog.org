@@ -1,3 +1,61 @@
+* v3: remote commands survive stale device rows, refusals report back, and the cold path stops dying to the FGS ANR
+<2026-11-12 Thu>
+
+The 9:33 PM incident: the agent's play command got push_status 200 and
+sat at "sent" forever - nothing played, nothing reported, no sign of
+life. Root cause was not the command path at all: the v2 install on
+the phone had been a fresh install (the update was rejected - v1 and
+v2 carried different debug-signing identities, the /tmp-vs-~/.android
+keystore split documented in the debug-keystore learning), the fresh
+install minted a new deviceId, and the agent addressed the phone's
+v1-era device row, whose ntfy topic had no subscriber left. ntfy
+accepts pushes to dead topics with 200. The backend kept four such
+rows; device selection matched names in registration order and
+silently picked the dead one.
+
+This build carries the app half of the fix (backend and the agent's CLI
+changed too; deployed/landed the same night):
+
+- Refusals are no longer fully silent. An expired, wrong-device, or
+  malformed push that the app RECEIVES now reports failed with the
+  reason, so the backend record never sits at "sent" for a push the
+  app saw. Replays stay silent (their record already holds the real
+  result) and truly unreadable payloads have no id to report against,
+  so they stay silent too. The backend lands reports from a device
+  the command did not target as the record's diagnosis.
+- Every received push re-ships the registration as a heartbeat (also
+  from the 6h sync worker), so the backend can tell live device rows
+  from stale ones and the agent's CLI can warn before addressing one.
+- The main screen shows a banner when the system's full-screen
+  notification permission is missing (API 34+ check), linking into
+  the app's notification settings: without it, remote plays to a
+  dead-cold, screen-off phone fail, and Android now defaults the
+  permission off for new installs.
+- The cold path stops losing commands to a foreground-service ANR:
+  the v1 playback-service pre-start obligates startForeground, which
+  Media3 only satisfies once playback actually runs - a command that
+  could not start playback left the obligation open and Android
+  killed the process ~10s later, before any report could land, with
+  no dialog ever shown (measured live; see the learning). A transient
+  SHORT_SERVICE foreground hold now runs for the duration of each
+  command: the freezer cannot strike mid-handler, the playback
+  service starts as a plain startService (no obligation), and the
+  result report always gets its chance.
+
+Verified by the new 06-push-reliability e2e scenario: 16 commands
+(warm, backgrounded, process-killed, screen-off-asleep × full-screen
+permission granted and denied, two runs each) against the live
+backend, every started command confirmed three ways (backend result,
+active media session, now_playing document). With the permission
+granted, screen-off commands start every time (direct ~0.5 s or
+trampoline ~5.2 s); without it they fail but always report the
+reason. The one state that stays probabilistic is backgrounded/
+killed with the screen ON and unlocked - a full-screen intent
+degrades to a heads-up notification there, and playback then depends
+on the direct path winning the audio-focus lottery; the banner exists
+so the permission is granted before that matters. Screenshots of the
+banner read in both folded and unfolded postures.
+
 * v2: SAF folder picker replaces all-files access, swipeable tabs, mini player hides under the full player, new icon
 <2026-11-12 Thu>
 

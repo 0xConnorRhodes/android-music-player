@@ -60,9 +60,9 @@ if r:
     return 1
 }
 
-media_playing() { # -> 0 if the app's media session reports state 3 (playing)
+media_playing() { # -> 0 if the app's media session reports PLAYING
     adb_e shell dumpsys media_session 2>/dev/null \
-        | grep -A6 "$PKG" | grep -q "state=PlaybackState.*state=3"
+        | grep -A12 "$PKG" | grep -q "state=PLAYING"
 }
 
 now_playing_relpath() { # -> current now_playing relPath or ""

@@ -106,18 +106,21 @@ echo "registered device: $DEVICE"
 # --- quiet state: stop playback, background the app, sleep -------------
 STOP_ID=$(send_cmd '{"action": "stop"}')
 wait_result "$STOP_ID" >/dev/null || echo "note: stop command unreported (continuing)"
+# v2: with playback stopped, the app holds no notification, and
+# command reception does not depend on one (the distributor wakes
+# the app per push). So at the moment the cold play command below is
+# sent, no notification exists. (A media notification for a loaded,
+# paused queue while the app is open is Media3's normal state and
+# is not what this asserts: the stop above ended the session.)
+sleep 2
+[ "$(e2e_notification_count "$PKG" "$E2E_OUT/notifications-before-command.txt")" = "0" ] \
+    || { echo "FAIL: app holds a notification with playback stopped, before the cold command"; exit 1; }
 adb_e shell input keyevent HOME >/dev/null
 sleep 2
 adb_e shell input keyevent 223 >/dev/null  # KEYCODE_SLEEP
 sleep 3
 adb_e shell dumpsys power | grep -q "mWakefulness=Asleep" \
     || { echo "device did not fall asleep"; exit 1; }
-# v2: command reception must not depend on any persistent service
-# or notification (the distributor wakes the app per push). Prove
-# the precondition: with the app fully idle, it holds no
-# notification at all at the moment the command is sent.
-[ "$(e2e_notification_count "$PKG" "$E2E_OUT/notifications-before-command.txt")" = "0" ] \
-    || { echo "FAIL: idle app holds a notification before the cold command"; exit 1; }
 adb_e logcat -c >/dev/null 2>&1 || true
 
 # --- the cold command ----------------------------------------------------

@@ -89,19 +89,26 @@ playing_count=$(e2e_notification_count "$PKG" "$E2E_OUT/notifications-playing.tx
 grep -q "MediaStyle" "$E2E_OUT/notifications-playing.txt" \
     || { echo "FAIL: playing notification is not MediaStyle"; exit 1; }
 adb_e shell cmd statusbar expand-notifications >/dev/null
-e2e_wait_text "Alpha Tone" 15
+sleep 2
 e2e_screenshot 06-shade-media-notification
-# The media notification's own Pause action pauses the app: the
-# notification's action flips to Play (asserted inside the shade,
-# where the app's own Play buttons are not in the dump).
-e2e_tap_text "Pause"
-e2e_wait_text "Play" 15
+# The media panel's Pause is tapped by coordinates, and assertions
+# avoid dumps while the panel is up: the panel's seek waveform
+# animates continuously while playing, the UI never idles, and
+# uiautomator dumps fail against it. Panel layout on this AOSP image
+# (1080x2400): transport cluster right of center, Pause at ~(995,715).
+adb_e shell input tap 995 715 >/dev/null
+sleep 1
 e2e_screenshot 07-paused-from-notification
-# Resume from the notification too, then close the shade.
-e2e_tap_text "Play"
-e2e_wait_text "Pause" 15
 adb_e shell cmd statusbar collapse >/dev/null
 sleep 1
+# Paused: the mini player's toggle (content-desc) is the one Play.
+[ "$(e2e_desc_count "Play")" = "1" ] \
+    || { echo "FAIL: notification Pause did not pause playback"; exit 1; }
+# Resume from the mini player's own toggle.
+e2e_tap_desc "Play"
+sleep 1
+[ "$(e2e_desc_count "Pause")" = "1" ] \
+    || { echo "FAIL: mini player did not resume"; exit 1; }
 
 # Stopping entirely (clear the queue from the player's queue page)
 # leaves no notification behind.

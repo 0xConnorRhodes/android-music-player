@@ -46,12 +46,24 @@ class CommandHoldService : Service() {
             notification,
             ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE
         )
+        holding = true
         return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        holding = false
+        super.onDestroy()
     }
 
     companion object {
         private const val CHANNEL_ID = "command_hold"
         private const val NOTIFICATION_ID = 4712
+
+        /** True while this service holds the process foreground; the
+         *  playback service consults it to pick a legal start mode. */
+        @Volatile
+        var holding: Boolean = false
+            private set
 
         /** Called at the start of one command handling; best-effort -
          *  if the start is refused we degrade to the pre-fix behavior. */

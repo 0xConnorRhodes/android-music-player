@@ -2,6 +2,7 @@ package com.connor.music_player.player
 
 import android.content.Context
 import android.content.Intent
+import com.connor.music_player.push.CommandHoldService
 import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -106,22 +107,33 @@ class PlaybackService : MediaSessionService() {
 
     companion object {
         /**
-         * Start the playback service with startForegroundService (the
-         * command path calls this before touching the player). The
-         * started service's mediaPlayback foreground state is what
-         * lets a push-woken process hold audio focus: Android's
-         * audio-focus hardening DENIES focus requests from background
-         * apps (v1 spike logcat), but an app with a running
-         * mediaPlayback foreground service is a normal focus holder.
-         * MediaSessionService itself posts the media notification for
-         * the started service; the caller then sets items and plays.
-         * Returns false when the platform refuses the start; the
-         * caller then falls back to the trampoline.
+         * Start the playback service before touching the player. While
+         * the command hold runs the process is foreground, so a plain
+         * startService is legal - and it does NOT create a
+         * startForegroundService obligation that Media3 would only
+         * satisfy once playback actually runs. That obligation was the
+         * silent killer on the failure path: a command that could not
+         * start playback (focus denied) left it open and Android ANR-
+         * killed the process ~10s later, before the result report
+         * could land (2026-11-12, deny/asleep: record stuck at
+         * "sent", no ANR dialog shown for this type).
+         *
+         * The hold itself is what lets a push-woken process hold audio
+         * focus: Android's hardening DENIES focus requests from
+         * background apps (v1 spike logcat), an app with a running
+         * foreground service is a normal focus holder. Returns false
+         * when the platform refuses the start; the caller then falls
+         * back to the trampoline.
          */
         fun startForCommand(context: Context): Boolean = runCatching {
-            ContextCompat.startForegroundService(
-                context, Intent(context, PlaybackService::class.java)
-            )
+            if (CommandHoldService.holding) {
+                context.startService(Intent(context, PlaybackService::class.java))
+            } else {
+                // Hold refused (rare): fall back to the v1 pre-start.
+                ContextCompat.startForegroundService(
+                    context, Intent(context, PlaybackService::class.java)
+                )
+            }
             true
         }.getOrDefault(false)
     }

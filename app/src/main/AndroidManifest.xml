@@ -4,6 +4,7 @@
 
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SHORT_SERVICE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
@@ -61,8 +62,8 @@
         </service>
 
         <!-- UnifiedPush wake: the ntfy distributor delivers commands
-             while the app is backgrounded. No foreground service of its
-             own, no persistent notification. -->
+             while the app is backgrounded. No persistent notification.
+             -->
         <service
             android:name=".push.MusicPushService"
             android:exported="false">
@@ -70,6 +71,15 @@
                 <action android:name="org.unifiedpush.android.connector.PUSH_EVENT" />
             </intent-filter>
         </service>
+
+        <!-- Transient foreground hold for the duration of one remote
+             command: keeps the process out of the cached-app freezer
+             until the result report has landed (see the class doc).
+             SHORT_SERVICE caps it at a few minutes by design. -->
+        <service
+            android:name=".push.CommandHoldService"
+            android:exported="false"
+            android:foregroundServiceType="shortService" />
 
     </application>
 </manifest>

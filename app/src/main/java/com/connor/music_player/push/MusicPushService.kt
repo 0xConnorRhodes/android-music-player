@@ -89,6 +89,13 @@ object CommandHandler {
 
     suspend fun handle(ctx: Context, raw: String, nowMs: Long = System.currentTimeMillis()) {
         val deviceId = PushStore.deviceId(ctx)
+        // Hold the process in the foreground for the duration of the
+        // command: a failed direct attempt leaves the process cached
+        // and the cached-app freezer can strike mid-handler (before any
+        // result report exists to persist), stranding the record at
+        // "sent" (measured 2026-11-12, deny/asleep). Foreground
+        // processes cannot be frozen; SHORT_SERVICE caps the hold.
+        CommandHoldService.hold(ctx)
         // A received push proves this device is alive: refresh its
         // registration (idempotent upsert server-side) so the backend
         // can tell live rows from stale ones. Do this even if the push
@@ -112,6 +119,7 @@ object CommandHandler {
             if (e.commandId.isNotBlank() && e !is Reject.Replay) {
                 report(ctx, e.commandId, deviceId, CommandResult.failed("refused: ${e.reason}"))
             }
+            CommandHoldService.release(ctx)
             return
         }
         // Mark used BEFORE acting, so a replay can never execute twice
@@ -149,6 +157,7 @@ object CommandHandler {
             )
         )
         report(ctx, command.id, deviceId, result)
+        CommandHoldService.release(ctx)
     }
 
     /** Report now; if the POST does not land, persist and retry on the

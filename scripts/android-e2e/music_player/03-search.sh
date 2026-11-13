@@ -11,11 +11,11 @@ PKG="com.connor.music_player"
 adb_e shell wm size reset >/dev/null 2>&1 || true
 adb_e shell wm density reset >/dev/null 2>&1 || true
 adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
-adb_e shell appops set --uid "$PKG" MANAGE_EXTERNAL_STORAGE allow >/dev/null 2>&1 \
-    || adb_e shell cmd appops set --uid "$PKG" MANAGE_EXTERNAL_STORAGE allow >/dev/null
-
+# v2: no storage appops; the SAF grant from 01 stands (and this call
+# re-grants through the picker if the scenario runs standalone).
 e2e_launch "$PKG/.MainActivity"
 e2e_wait_text "Playlists" 30
+e2e_grant_tree_via_picker "Tap to choose the music folder" "Music"
 e2e_tap_text "Tracks"
 e2e_wait_text "Alpha Tone" 20
 

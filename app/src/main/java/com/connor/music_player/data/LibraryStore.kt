@@ -1,6 +1,9 @@
 package com.connor.music_player.data
 
 import android.content.Context
+import android.net.Uri
+import android.provider.DocumentsContract
+import androidx.documentfile.provider.DocumentFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -17,9 +20,19 @@ data class ScanResult(
 )
 
 /**
- * The music library index: scans the synced music folder (and nothing
- * else - MediaStore is never touched), reads embedded tags, and keeps
- * the index in a JSON file so unchanged files are not re-parsed.
+ * The music library index: scans the music folder the user picked with
+ * the system folder picker (and nothing else - MediaStore is never
+ * touched, and the app holds no storage permission), reads embedded
+ * tags, and keeps the index in a JSON file so unchanged files are not
+ * re-parsed.
+ *
+ * Access is SAF end to end: the tree is enumerated with one
+ * ContentResolver query per directory over the child-documents URI,
+ * audio files are opened through their content URIs, and each track's
+ * content URI is stored in the index for the player. Tag parsing
+ * (JAudiotagger) needs a seekable java.io.File, so a changed file is
+ * copied once through its content stream into a cache-dir temp file
+ * and parsed from there; the temp file is deleted right after.
  *
  * Tag precedence: embedded tags are the index (they are near-universal
  * in this library). The album artist falls back to the artist, the
@@ -76,43 +89,52 @@ class LibraryStore(private val context: Context) {
         _tracks.value.filter { it.albumArtist.equals(artist, ignoreCase = true) }
             .sortedWith(compareBy<Track>({ it.album.lowercase() }, { it.discNumber ?: 0 }).then(trackOrder))
 
-    suspend fun scan(rootPath: String): ScanResult = withContext(Dispatchers.IO) {
+    /** One audio file found in the picked tree. */
+    private data class FoundDoc(
+        val relPath: String,
+        val uri: Uri,
+        val name: String,
+        val sizeBytes: Long,
+        val mtimeMs: Long,
+        val parentRel: String
+    )
+
+    suspend fun scan(root: DocumentFile): ScanResult = withContext(Dispatchers.IO) {
         _scanning.value = true
         try {
-            val root = File(rootPath)
+            val treeUri = root.uri
             val previous = _tracks.value.associateBy { it.relPath }
-            val found = mutableListOf<File>()
-            if (root.isDirectory) {
-                root.walkTopDown()
-                    .onEnter { dir -> !dir.name.startsWith(".") }
-                    .filter { it.isFile && it.extension.lowercase() in AUDIO_EXTENSIONS }
-                    .forEach { found.add(it) }
+            val found = mutableListOf<FoundDoc>()
+            val coverByDir = mutableMapOf<String, Uri>()
+            if (root.isDirectory && root.canRead()) {
+                walk(treeUri, DocumentsContract.getTreeDocumentId(treeUri), "", found, coverByDir)
             }
-            val coverByDir = mutableMapOf<String, String>()
+            val coverCache = mutableMapOf<String, String?>()
             val result = mutableListOf<Track>()
             val changed = mutableListOf<String>()
-            for (file in found) {
-                val rel = file.relativeTo(root).path.replace(File.separatorChar, '/')
-                val old = previous[rel]
-                if (old != null && old.sizeBytes == file.length() && old.mtimeMs == file.lastModified()) {
+            for (doc in found) {
+                val old = previous[doc.relPath]
+                // A v1-persisted entry has no content URI yet; it must
+                // be re-parsed once so the track becomes playable.
+                if (old != null && old.uri != null &&
+                    old.sizeBytes == doc.sizeBytes && old.mtimeMs == doc.mtimeMs
+                ) {
                     result.add(old)
                     continue
                 }
-                changed.add(rel)
-                val tags = runCatching { com.connor.music_player.tags.TagReader.read(file) }.getOrNull()
-                val parentName = file.parentFile?.name ?: ""
-                val artistFolder = rel.split('/').firstOrNull() ?: ""
+                changed.add(doc.relPath)
+                val tags = readTags(doc)
+                val parentName = doc.parentRel.substringAfterLast('/')
+                val artistFolder = doc.relPath.split('/').firstOrNull() ?: ""
                 val artist = tags?.artist ?: artistFolder
                 val albumArtist = tags?.albumArtist ?: artist
-                val cover = coverByDir.getOrPut(file.parentFile?.absolutePath ?: "") {
-                    findCover(file.parentFile)?.absolutePath ?: ""
-                }
-                val artworkPath = cover.ifEmpty { null }
-                    ?: tags?.artwork?.let { bytes -> cacheArtwork(rel, bytes) }
+                val artworkPath = coverCache.getOrPut(doc.parentRel) {
+                    coverByDir[doc.parentRel]?.let { cacheStreamedArtwork(doc.parentRel, it) }
+                } ?: tags?.artwork?.let { bytes -> cacheArtwork(doc.relPath, bytes) }
                 result.add(
                     Track(
-                        relPath = rel,
-                        title = tags?.title ?: file.nameWithoutExtension,
+                        relPath = doc.relPath,
+                        title = tags?.title ?: doc.name.substringBeforeLast('.'),
                         artist = artist,
                         album = tags?.album ?: parentName,
                         albumArtist = albumArtist,
@@ -120,11 +142,12 @@ class LibraryStore(private val context: Context) {
                         trackNumber = tags?.trackNumber,
                         discNumber = tags?.discNumber,
                         durationMs = tags?.durationMs ?: 0,
-                        sizeBytes = file.length(),
-                        mtimeMs = file.lastModified(),
+                        sizeBytes = doc.sizeBytes,
+                        mtimeMs = doc.mtimeMs,
                         artworkPath = artworkPath,
                         replayGain = tags?.replayGain
-                            ?: com.connor.music_player.tags.ReplayGainTags()
+                            ?: com.connor.music_player.tags.ReplayGainTags(),
+                        uri = doc.uri.toString()
                     )
                 )
             }
@@ -140,15 +163,100 @@ class LibraryStore(private val context: Context) {
         }
     }
 
-    private fun findCover(dir: File?): File? {
-        if (dir == null) return null
-        val names = listOf("cover.jpg", "cover.png", "cover.jpeg", "Cover.jpg", "Cover.png")
-        for (name in names) {
-            val f = File(dir, name)
-            if (f.isFile) return f
+    /**
+     * Recursive enumeration of the picked tree: one query per directory
+     * over its child-documents URI returns every child's id, name,
+     * type, size, and mtime at once (DocumentFile would re-query per
+     * property per file). Hidden (dot) entries are skipped, as are
+     * non-audio files; cover images are remembered per directory.
+     */
+    private fun walk(
+        treeUri: Uri,
+        parentDocId: String,
+        parentRel: String,
+        found: MutableList<FoundDoc>,
+        coverByDir: MutableMap<String, Uri>
+    ) {
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
+        val projection = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
+            DocumentsContract.Document.COLUMN_SIZE,
+            DocumentsContract.Document.COLUMN_LAST_MODIFIED
+        )
+        val cursor = runCatching {
+            context.contentResolver.query(childrenUri, projection, null, null, null)
+        }.getOrNull() ?: return
+        cursor.use {
+            while (it.moveToNext()) {
+                val docId = it.getString(0) ?: continue
+                val name = it.getString(1) ?: continue
+                if (name.startsWith(".")) continue
+                val mime = it.getString(2)
+                val rel = if (parentRel.isEmpty()) name else "$parentRel/$name"
+                if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                    walk(treeUri, docId, rel, found, coverByDir)
+                } else if (name.lowercase() in COVER_NAMES) {
+                    if (!coverByDir.containsKey(parentRel)) {
+                        coverByDir[parentRel] =
+                            DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                    }
+                } else if (name.substringAfterLast('.', "").lowercase() in AUDIO_EXTENSIONS) {
+                    found.add(
+                        FoundDoc(
+                            relPath = rel,
+                            uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId),
+                            name = name,
+                            sizeBytes = if (it.isNull(3)) 0 else it.getLong(3),
+                            mtimeMs = if (it.isNull(4)) 0 else it.getLong(4),
+                            parentRel = parentRel
+                        )
+                    )
+                }
+            }
         }
-        return dir.listFiles()?.firstOrNull {
-            it.isFile && it.name.lowercase() in COVER_NAMES
+    }
+
+    /**
+     * Parse one file's tags. JAudiotagger reads a seekable File, so the
+     * content is copied through its URI stream into a temp file first
+     * (the audiobook player reads its metadata the same way, off file
+     * descriptors); the temp file keeps the real extension because the
+     * parser dispatches on it.
+     */
+    private fun readTags(doc: FoundDoc): com.connor.music_player.tags.FileTags? {
+        val ext = doc.name.substringAfterLast('.', "bin")
+        val tmp = runCatching {
+            File.createTempFile("tagscan-", ".$ext", context.cacheDir)
+        }.getOrNull() ?: return null
+        return try {
+            val copied = context.contentResolver.openInputStream(doc.uri)?.use { input ->
+                tmp.outputStream().use { input.copyTo(it) }
+                true
+            } ?: false
+            if (!copied) null
+            else runCatching { com.connor.music_player.tags.TagReader.read(tmp) }.getOrNull()
+        } catch (_: Exception) {
+            null
+        } finally {
+            tmp.delete()
+        }
+    }
+
+    /** Copy a cover file out of the tree into the app-private art cache. */
+    private fun cacheStreamedArtwork(dirRel: String, coverUri: Uri): String? {
+        return try {
+            val digest = MessageDigest.getInstance("SHA-256")
+                .digest("cover:$dirRel".toByteArray()).joinToString("") { "%02x".format(it) }
+            val out = File(artDir, "cover-$digest.jpg")
+            val ok = context.contentResolver.openInputStream(coverUri)?.use { input ->
+                out.outputStream().use { input.copyTo(it) }
+                true
+            } ?: false
+            if (ok && out.length() > 0) out.absolutePath else null
+        } catch (_: Exception) {
+            null
         }
     }
 

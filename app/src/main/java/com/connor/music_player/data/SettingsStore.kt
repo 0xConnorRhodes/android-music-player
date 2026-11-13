@@ -49,15 +49,34 @@ class SettingsStore(context: Context) {
         prefs.edit { putFloat(KEY_PREAMP_WITHOUT, db) }
     }
 
-    /** Absolute path of the synced music folder on this device. */
-    private val _musicRootPath = MutableStateFlow(
-        prefs.getString(KEY_MUSIC_ROOT, DEFAULT_MUSIC_ROOT) ?: DEFAULT_MUSIC_ROOT
+    /**
+     * The music folder the user picked with the system folder picker
+     * (ACTION_OPEN_DOCUMENT_TREE), as a persisted tree URI string, with
+     * its display name alongside. v1 read a raw file path under
+     * all-files access instead; a path cannot be converted into a SAF
+     * grant, so an upgraded install has no URI here until the user
+     * picks the folder once - the UI prompts for exactly that.
+     */
+    private val _musicRootUri = MutableStateFlow(prefs.getString(KEY_MUSIC_ROOT_URI, null))
+    val musicRootUri: StateFlow<String?> = _musicRootUri
+
+    private val _musicRootName = MutableStateFlow(
+        prefs.getString(KEY_MUSIC_ROOT_NAME, null) ?: ""
     )
-    val musicRootPath: StateFlow<String> = _musicRootPath
-    fun setMusicRootPath(path: String) {
-        _musicRootPath.value = path
-        prefs.edit { putString(KEY_MUSIC_ROOT, path) }
+    val musicRootName: StateFlow<String> = _musicRootName
+
+    fun setMusicRoot(treeUri: String, displayName: String) {
+        _musicRootUri.value = treeUri
+        _musicRootName.value = displayName
+        prefs.edit {
+            putString(KEY_MUSIC_ROOT_URI, treeUri)
+            putString(KEY_MUSIC_ROOT_NAME, displayName)
+        }
     }
+
+    /** v1's raw-path setting, kept readable for the upgrade path only. */
+    val legacyMusicRootPath: String?
+        get() = prefs.getString(KEY_MUSIC_ROOT, null)
 
     /** Device name stamped on CouchDB documents this phone writes. */
     val deviceName: String
@@ -73,14 +92,13 @@ class SettingsStore(context: Context) {
         val DISMISS_SWIPE_OPTIONS = intArrayOf(50, 100, 150, 200)
         const val DEFAULT_DISMISS_SWIPE_DP = 150
 
-        /** The library-copy file-sync mirror on the phone. */
-        const val DEFAULT_MUSIC_ROOT = "/storage/emulated/0/Music"
-
         private const val KEY_DISMISS_SWIPE_DP = "dismissSwipeDp"
         private const val KEY_RG_MODE = "replayGainMode"
         private const val KEY_PREAMP_WITH = "preampWithDb"
         private const val KEY_PREAMP_WITHOUT = "preampWithoutDb"
         private const val KEY_MUSIC_ROOT = "musicRootPath"
+        private const val KEY_MUSIC_ROOT_URI = "musicRootUri"
+        private const val KEY_MUSIC_ROOT_NAME = "musicRootName"
         private const val KEY_DEVICE_NAME = "deviceName"
     }
 }

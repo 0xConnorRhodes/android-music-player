@@ -9,11 +9,10 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <!-- The library is the file-sync mirror folder owned by another app;
-         scoped storage cannot read it by path, so the app holds
-         all-files access (Connor's own sideloaded player, same posture
-         as the file manager). It reads only the configured music root. -->
-    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+    <!-- No storage permission at all: the library is read through the
+         document tree the user picks (ACTION_OPEN_DOCUMENT_TREE) with a
+         persisted read grant - the audiobook player pattern. v1 held
+         all-files access; v2 removed it. -->
 
     <application
         android:name=".App"

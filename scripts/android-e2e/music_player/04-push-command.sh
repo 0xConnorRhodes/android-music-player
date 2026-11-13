@@ -78,13 +78,16 @@ sleep 10
 adb_e shell input keyevent HOME >/dev/null
 
 adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
-adb_e shell appops set --uid "$PKG" MANAGE_EXTERNAL_STORAGE allow >/dev/null 2>&1 \
-    || adb_e shell cmd appops set --uid "$PKG" MANAGE_EXTERNAL_STORAGE allow >/dev/null
+# v2: no all-files appops (the permission is gone from the manifest).
+# The library the command resolves against comes from the SAF grant;
+# 01 normally granted it, and the picker call after launch covers a
+# standalone run.
 # The trampoline's full-screen intent needs this grant (a one-time
 # Settings toggle on a real phone; an appop here).
 adb_e shell cmd appops set "$PKG" USE_FULL_SCREEN_INTENT allow >/dev/null 2>&1 || true
 e2e_launch "$PKG/.MainActivity"
 e2e_wait_text "Playlists" 30
+e2e_grant_tree_via_picker "Tap to choose the music folder" "Music"
 
 DEVICE=""
 for i in $(seq 1 30); do

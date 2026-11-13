@@ -54,7 +54,6 @@ class PlayerConnection(
     private val settings: SettingsStore,
     private val queueStore: QueueStore,
     private val trackFor: (String) -> Track?,
-    private val rootPath: () -> String,
     private val onNowPlayingChanged: () -> Unit
 ) {
     private val _controller = MutableStateFlow<MediaController?>(null)
@@ -161,8 +160,12 @@ class PlayerConnection(
         c.prepare()
     }
 
-    private fun mediaItem(track: Track): MediaItem {
-        val file = File(rootPath(), track.relPath)
+    private fun mediaItem(track: Track): MediaItem? {
+        // Playback opens the file through its SAF content URI (the
+        // persisted tree grant covers the service); a track carried
+        // over from a v1 index has no URI until the next scan and is
+        // skipped by the mapNotNull callers until then.
+        val uri = track.uri?.let { Uri.parse(it) } ?: return null
         val metadata = MediaMetadata.Builder()
             .setTitle(track.title)
             .setArtist(track.artist)
@@ -174,7 +177,7 @@ class PlayerConnection(
             .build()
         return MediaItem.Builder()
             .setMediaId(track.relPath)
-            .setUri(Uri.fromFile(file))
+            .setUri(uri)
             .setMediaMetadata(metadata)
             .build()
     }
@@ -257,15 +260,17 @@ class PlayerConnection(
     fun queuePlayNext(id: String) {
         val c = _controller.value ?: return
         val track = trackFor(id) ?: return
+        val item = mediaItem(track) ?: return
         val at = queueStore.playNext(id)
-        c.addMediaItem(at, mediaItem(track))
+        c.addMediaItem(at, item)
     }
 
     fun queuePlayLast(id: String) {
         val c = _controller.value ?: return
         val track = trackFor(id) ?: return
+        val item = mediaItem(track) ?: return
         queueStore.playLast(id)
-        c.addMediaItem(mediaItem(track))
+        c.addMediaItem(item)
     }
 
     fun queueRemoveAt(index: Int) {

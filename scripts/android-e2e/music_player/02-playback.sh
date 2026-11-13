@@ -4,6 +4,15 @@
 # the full player (with the Up Next page) reflect it. Depends on the
 # seed files from 01-library (same AVD, run after it or standalone -
 # it seeds what it needs itself).
+#
+# v2 coverage: while the full player is up, the mini player must NOT
+# be composed at all. The dump owns that assertion: with the player
+# open there is exactly ONE node with content-desc "Pause" (the full
+# player's own toggle) and the "Repeat one" control exists; after
+# closing, "Repeat one" is gone and the single "Pause" is the mini
+# player's. A screenrecord of a swipe-up open and a swipe-down close
+# is captured for the stray-frame pass (mini bar flashing mid-gesture,
+# layout jumps).
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 
 PKG="com.connor.music_player"
@@ -11,8 +20,8 @@ PKG="com.connor.music_player"
 adb_e shell wm size reset >/dev/null 2>&1 || true
 adb_e shell wm density reset >/dev/null 2>&1 || true
 adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
-adb_e shell appops set --uid "$PKG" MANAGE_EXTERNAL_STORAGE allow >/dev/null 2>&1 \
-    || adb_e shell cmd appops set --uid "$PKG" MANAGE_EXTERNAL_STORAGE allow >/dev/null
+# No storage appops grant in v2; the SAF tree grant comes from the
+# picker (01 normally did it; the call below no-ops when it exists).
 
 # Seed if 01 did not run first in this AVD.
 if ! adb_e shell "test -f '/sdcard/Music/E2E Artist/First Album/01 - Alpha Tone.mp3'"; then
@@ -30,8 +39,11 @@ if ! adb_e shell "test -f '/sdcard/Music/E2E Artist/First Album/01 - Alpha Tone.
     seed "E2E Artist/First Album/02 - Beta Tone.mp3" "Beta Tone" "E2E Artist" "First Album" 2 550
 fi
 
+pause_nodes() { e2e_dump | grep -o 'content-desc="Pause"' | wc -l; }
+
 e2e_launch "$PKG/.MainActivity"
 e2e_wait_text "Playlists" 30
+e2e_grant_tree_via_picker "Tap to choose the music folder" "Music"
 e2e_tap_text "Albums"
 e2e_wait_text "First Album" 20
 e2e_tap_text "First Album"
@@ -55,7 +67,39 @@ e2e_tap_text "Back to player"
 e2e_wait_text "Repeat one" 20
 e2e_screenshot 03-full-player-folded
 
-# Close back to the album.
+# v2: the mini player is not composed under the maximized player -
+# exactly one Pause toggle on screen (the full player's), not two.
+[ "$(pause_nodes)" = "1" ] || { echo "FAIL: mini player visible under the full player"; exit 1; }
+
+# Close back to the album: the mini player returns (still exactly one
+# Pause, now the mini bar's; the full player's Repeat one is gone).
 e2e_tap_text "Close player"
 e2e_wait_text "First Album" 20
+if e2e_text_on_screen "Repeat one"; then
+    echo "FAIL: full player controls still on screen after close"; exit 1
+fi
+[ "$(pause_nodes)" = "1" ] || { echo "FAIL: mini player did not return after close"; exit 1; }
+e2e_screenshot 04-after-close-mini-back
+
+# Stray-frame pass: record a swipe-up expand from the mini bar and a
+# swipe-down collapse, for frame-by-frame review of the transition.
+adb_e shell "rm -f /sdcard/e2e-player-transition.mp4" >/dev/null 2>&1 || true
+adb_e shell screenrecord --time-limit 14 /sdcard/e2e-player-transition.mp4 >/dev/null 2>&1 &
+sleep 1
+# Drag the mini bar up by its own Pause toggle (a node guaranteed to
+# sit on the bar), far enough to birth the drag-linked player.
+read -r bar_x bar_y <<< "$(e2e_node_center "Pause")"
+adb_e shell input swipe "$bar_x" "$bar_y" "$bar_x" 900 700 >/dev/null
+sleep 3
+e2e_wait_text "Repeat one" 15
+# Drag the player back down from its title text, past the dismiss
+# distance, so it collapses into the mini player again.
+read -r title_x title_y <<< "$(e2e_node_center "Alpha Tone")"
+adb_e shell input swipe "$title_x" "$title_y" "$title_x" 2100 700 >/dev/null
+sleep 3
+e2e_wait_text "First Album" 15
+wait || true
+adb_e pull /sdcard/e2e-player-transition.mp4 "$E2E_OUT/player-transition.mp4" >/dev/null 2>&1 || true
+e2e_screenshot 05-after-drag-cycle
+
 echo "02-playback OK"

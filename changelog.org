@@ -1,3 +1,67 @@
+* v2: SAF folder picker replaces all-files access, swipeable tabs, mini player hides under the full player, new icon
+<2026-11-12 Thu>
+
+Storage access, at Connor's request: v1 held MANAGE_EXTERNAL_STORAGE
+(all-files access) and read the music folder by raw path. v2 removes
+the permission from the manifest entirely and uses the audiobook
+player pattern instead. The app asks once for a folder through the
+system picker (ACTION_OPEN_DOCUMENT_TREE), persists the read grant,
+and scans through the document tree. Settings no longer has a path
+text field; it shows the picked folder's name and a Change folder
+button that reopens the picker. Relative paths in the library,
+playlists, catalog docs, and push commands are unchanged: the picked
+root is stripped the same way the old path root was.
+
+Tag reading over content URIs: the tag parser (JAudiotagger) needs a
+seekable java.io.File, so the scanner streams each changed file
+through the ContentResolver into a cache-dir temp file carrying the
+real extension (the parser dispatches on it), parses the temp file,
+and deletes it. Unchanged files are never copied; the size/mtime
+check happens against document metadata first. Folder cover files
+are streamed into the artwork cache the same way; embedded artwork
+still comes out of the tag parse. Playback URIs are the documents'
+content URIs directly.
+
+Upgrade from v1: a path cannot become a SAF grant, so a v1 install
+opens v2 with no folder picked and a banner on the main screen ("Tap
+to choose the music folder the player may read.") that opens the
+picker. Picking the folder once is the whole upgrade step; the
+persisted library index re-links on the first scan (v1 entries carry
+no content URI, so each file is parsed once more), and the old
+all-files grant is simply never requested again. The same banner
+returns if the persisted grant is ever revoked.
+
+Tabs: the four main tabs are now pages of a HorizontalPager synced
+both ways with the bottom navigation bar. Tapping a tab animates the
+pager to it; swiping left or right moves between tabs and updates
+the bar selection. Pull-to-search keeps working on every tab.
+
+Mini player: the full player is now a true full-screen overlay, and
+the mini player is not composed while it is up. It slides away as
+the player opens and slides back when the player is dismissed. The
+one exception is the mini bar's own swipe-up birth: the bar stays
+composed until the drag settles and the player owns the screen,
+because the drag stream runs through the bar. The drag-linked
+expand and collapse gestures and the configurable dismiss distance
+are unchanged.
+
+Icon: Connor picked mockup D from the generated set. The
+Podcasts-derived v1 icon is replaced by a solid black eighth note
+with two concentric sound arcs at the flag's upper right, strictly
+black on white: a vector foreground over a white background
+drawable, with the monochrome (themed icon) variant using the same
+foreground.
+
+Tests: new Robolectric test pins the v1-to-v2 settings state (a
+legacy path pref alone means "no folder picked"). The e2e library
+scenario grants the fixture folder through the real system picker
+(new shared e2e_grant_tree_via_picker helper in lib.sh), swipes
+between tabs both ways, and the playback scenario asserts from the
+UI dump that exactly one Pause control exists while the full player
+is up (no mini player underneath) and records the open/close drag
+transitions for the stray-frame check. A new 05-icon scenario
+screenshots the launcher in both postures.
+
 * v1 - first release: library player with CouchDB playlists, pull-down search, ReplayGain, and the agent remote control
 <2026-11-12 Thu>
 

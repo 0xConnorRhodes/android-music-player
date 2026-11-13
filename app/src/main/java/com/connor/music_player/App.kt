@@ -54,7 +54,6 @@ class App : Application() {
             settings = settings,
             queueStore = queue,
             trackFor = { library.track(it) },
-            rootPath = { settings.musicRootPath.value },
             onNowPlayingChanged = { scheduleNowPlayingPublish() }
         )
         player.connect()
@@ -89,11 +88,21 @@ class App : Application() {
         }
     }
 
-    /** Scan the music folder, publish the catalog, reconcile playlists. */
+    /**
+     * Scan the picked music folder, publish the catalog, reconcile
+     * playlists. Without a picked folder (fresh install, or a v1
+     * upgrade that has not picked one yet) there is nothing to scan -
+     * the UI prompts for the pick.
+     */
     suspend fun rescanAndPublish() {
-        val scan = runCatching { library.scan(settings.musicRootPath.value) }.getOrNull()
+        val treeUri = settings.musicRootUri.value ?: return
+        val root = runCatching {
+            androidx.documentfile.provider.DocumentFile.fromTreeUri(this, android.net.Uri.parse(treeUri))
+        }.getOrNull() ?: return
+        if (!root.isDirectory || !root.canRead()) return
+        val scan = runCatching { library.scan(root) }.getOrNull()
             ?: return
-        sync.publishCatalog(scan, settings.musicRootPath.value)
+        sync.publishCatalog(scan, treeUri)
         sync.syncPlaylists()
     }
 

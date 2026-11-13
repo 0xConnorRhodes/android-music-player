@@ -87,8 +87,10 @@ class SyncEngine(
     // --- Catalog ---
 
     /** Publish scan results: changed tracks up, removed tracks tombstoned,
-     *  and the summary doc refreshed. */
-    suspend fun publishCatalog(scan: ScanResult, rootPath: String) = withContext(Dispatchers.IO) {
+     *  and the summary doc refreshed. [rootLabel] is the picked tree URI,
+     *  recorded on the catalog doc so the agent can see which folder the
+     *  catalog describes. */
+    suspend fun publishCatalog(scan: ScanResult, rootLabel: String) = withContext(Dispatchers.IO) {
         if (!online()) return@withContext
         runCatching {
             val docs = mutableListOf<JSONObject>()
@@ -114,7 +116,7 @@ class SyncEngine(
                 put("trackCount", scan.tracks.size)
                 put("updatedAt", now)
                 put("device", deviceName())
-                put("root", rootPath)
+                put("root", rootLabel)
             })
         }
     }

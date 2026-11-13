@@ -138,6 +138,10 @@ dependencies {
     // fixture files. (Native TagLib has no maintained JVM/Android binding.)
     implementation("net.jthink:jaudiotagger:3.0.1")
 
+    // SAF folder access: the library lives behind a user-picked document
+    // tree (ACTION_OPEN_DOCUMENT_TREE), like the audiobook player.
+    implementation("androidx.documentfile:documentfile:1.0.1")
+
     // UnifiedPush connector: receives the agent's playback commands.
     implementation("org.unifiedpush.android:connector:3.0.10")
 

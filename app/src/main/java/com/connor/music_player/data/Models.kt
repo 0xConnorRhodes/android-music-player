@@ -23,7 +23,11 @@ data class Track(
     val mtimeMs: Long = 0,
     /** App-private cached embedded art, or the album folder's cover file. */
     val artworkPath: String? = null,
-    val replayGain: ReplayGainTags = ReplayGainTags()
+    val replayGain: ReplayGainTags = ReplayGainTags(),
+    /** Content URI of the file inside the picked document tree; what
+     *  the player actually opens. Null only in indexes persisted by v1
+     *  (path-based) - such tracks become playable at the next scan. */
+    val uri: String? = null
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("relPath", relPath)
@@ -38,6 +42,7 @@ data class Track(
         put("sizeBytes", sizeBytes)
         put("mtimeMs", mtimeMs)
         put("artworkPath", artworkPath ?: JSONObject.NULL)
+        put("uri", uri ?: JSONObject.NULL)
         put("rgTrackGain", replayGain.trackGainDb?.toDouble() ?: JSONObject.NULL)
         put("rgAlbumGain", replayGain.albumGainDb?.toDouble() ?: JSONObject.NULL)
         put("rgTrackPeak", replayGain.trackPeak?.toDouble() ?: JSONObject.NULL)
@@ -58,6 +63,7 @@ data class Track(
             sizeBytes = o.optLong("sizeBytes"),
             mtimeMs = o.optLong("mtimeMs"),
             artworkPath = o.optStringOrNull("artworkPath"),
+            uri = o.optStringOrNull("uri"),
             replayGain = ReplayGainTags(
                 trackGainDb = o.optFloatOrNull("rgTrackGain"),
                 albumGainDb = o.optFloatOrNull("rgAlbumGain"),

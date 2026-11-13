@@ -6,9 +6,8 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.Environment
-import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -19,12 +18,15 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Album
@@ -42,19 +44,24 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.documentfile.provider.DocumentFile
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -113,9 +120,32 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun AppNav() {
+    val app = App.get()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val nav = rememberNavController()
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     val pullState = rememberPullToSearchState(onTrigger = { searchOpen = true })
+
+    // The library folder picker (audiobook player pattern): the system
+    // picker opens, the chosen tree's read grant is persisted, and the
+    // library rescans. Used by the first-run prompt in MainScreen and
+    // by Settings' Change folder button.
+    val pickFolderLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+            if (uri != null) {
+                runCatching {
+                    context.contentResolver.takePersistableUriPermission(
+                        uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                }
+                val name = runCatching { DocumentFile.fromTreeUri(context, uri).name }
+                    .getOrNull()?.ifBlank { null } ?: "Music folder"
+                app.settings.setMusicRoot(uri.toString(), name)
+                scope.launch { app.rescanAndPublish() }
+            }
+        }
+    val onPickFolder: () -> Unit = { pickFolderLauncher.launch(null) }
 
     // The player is NOT a nav destination: it is an overlay drawn on top
     // of the current screen (Podcasts architecture), so the swipe-down
@@ -130,54 +160,76 @@ private fun AppNav() {
     }
     val openQueue: () -> Unit = { playerOpenPage = 1; playerOpen = true }
 
-    Column(Modifier.fillMaxSize()) {
-        Box(
-            Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .pullToSearch(pullState)
-        ) {
+    // The mini player yields to the full player: while the player is
+    // up, the bar is not composed at all. The one exception is the
+    // bar's own swipe-up birth - the drag is still streaming through
+    // the bar until it settles, so the bar stays until the fraction
+    // clears and the player owns the screen.
+    val dragActive = PlayerOpenDrag.fraction.value != null
+    val showMiniPlayer = !playerOpen || dragActive
+
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
             Box(
                 Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        translationY = pullState.fraction * 64.dp.toPx()
-                    }
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .pullToSearch(pullState)
             ) {
-                NavRoutes(nav, pullState, onOpenSettings = { nav.navigate("settings") })
-            }
-            PullSearchPill(
-                pullState,
-                Modifier.align(Alignment.TopCenter)
-            )
-            PlayerOverlayHost(
-                open = playerOpen,
-                fromDrag = playerOpenFromDrag,
-                page = playerOpenPage,
-                onBack = {
-                    playerOpen = false
-                    playerOpenFromDrag = false
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            translationY = pullState.fraction * 64.dp.toPx()
+                        }
+                ) {
+                    NavRoutes(
+                        nav,
+                        pullState,
+                        onOpenSettings = { nav.navigate("settings") },
+                        onPickFolder = onPickFolder
+                    )
                 }
-            )
-            if (searchOpen) {
-                SearchOverlay(
-                    onDismiss = { searchOpen = false },
-                    onOpenAlbum = { artist, album ->
-                        nav.navigate("album/${Uri.encode(artist)}/${Uri.encode(album)}")
-                    },
-                    onOpenArtist = { artist -> nav.navigate("artist/${Uri.encode(artist)}") },
-                    onOpenPlaylist = { id -> nav.navigate("playlist/$id") }
+                PullSearchPill(
+                    pullState,
+                    Modifier.align(Alignment.TopCenter)
                 )
             }
+            AnimatedVisibility(
+                visible = showMiniPlayer,
+                enter = slideInVertically { it },
+                exit = slideOutVertically { it }
+            ) {
+                MiniPlayer(onOpenPlayer = openPlayer, onOpenQueue = openQueue)
+            }
         }
-        MiniPlayer(onOpenPlayer = openPlayer, onOpenQueue = openQueue)
+        PlayerOverlayHost(
+            open = playerOpen,
+            fromDrag = playerOpenFromDrag,
+            page = playerOpenPage,
+            onBack = {
+                playerOpen = false
+                playerOpenFromDrag = false
+            }
+        )
+        if (searchOpen) {
+            SearchOverlay(
+                onDismiss = { searchOpen = false },
+                onOpenAlbum = { artist, album ->
+                    nav.navigate("album/${Uri.encode(artist)}/${Uri.encode(album)}")
+                },
+                onOpenArtist = { artist -> nav.navigate("artist/${Uri.encode(artist)}") },
+                onOpenPlaylist = { id -> nav.navigate("playlist/$id") }
+            )
+        }
     }
 }
 
 /**
- * The player overlay, hoisted out of AppNav's Column: inside the Column
- * the AnimatedVisibility call binds the ColumnScope overload and fails
- * to compile. Same behavior, no implicit ColumnScope receiver here.
+ * The player overlay, hoisted out of AppNav's Column (an
+ * AnimatedVisibility inside a Column binds the ColumnScope overload)
+ * and sized to the whole window: maximized means the whole screen,
+ * with no mini player underneath it. Same behavior otherwise.
  */
 @Composable
 private fun PlayerOverlayHost(
@@ -190,7 +242,8 @@ private fun PlayerOverlayHost(
         visible = open,
         enter = if (fromDrag) EnterTransition.None
         else slideInVertically(tween(300, easing = FastOutSlowInEasing)) { it },
-        exit = ExitTransition.None
+        exit = ExitTransition.None,
+        modifier = Modifier.fillMaxSize()
     ) {
         key(page) {
             PlayerScreen(onBack = onBack, initialPage = page)
@@ -202,7 +255,8 @@ private fun PlayerOverlayHost(
 private fun NavRoutes(
     nav: NavHostController,
     pullState: PullToSearchState,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onPickFolder: () -> Unit
 ) {
     NavHost(
         navController = nav,
@@ -216,6 +270,7 @@ private fun NavRoutes(
             MainScreen(
                 pullState = pullState,
                 onOpenSettings = onOpenSettings,
+                onPickFolder = onPickFolder,
                 onOpenPlaylist = { id -> nav.navigate("playlist/$id") },
                 onOpenAlbum = { artist, album ->
                     nav.navigate("album/${Uri.encode(artist)}/${Uri.encode(album)}")
@@ -253,7 +308,7 @@ private fun NavRoutes(
             )
         }
         composable("settings") {
-            SettingsScreen(onBack = { nav.popBackStack() })
+            SettingsScreen(onBack = { nav.popBackStack() }, onPickFolder = onPickFolder)
         }
     }
 }
@@ -268,11 +323,14 @@ private data class TabDef(
 private fun MainScreen(
     pullState: PullToSearchState,
     onOpenSettings: () -> Unit,
+    onPickFolder: () -> Unit,
     onOpenPlaylist: (String) -> Unit,
     onOpenAlbum: (String, String) -> Unit,
     onOpenArtist: (String) -> Unit
 ) {
+    val app = App.get()
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val tabs = listOf(
         TabDef("Playlists") { Icon(Icons.AutoMirrored.Filled.PlaylistPlay, contentDescription = "Playlists") },
@@ -280,6 +338,24 @@ private fun MainScreen(
         TabDef("Albums") { Icon(Icons.Filled.Album, contentDescription = "Albums") },
         TabDef("Artists") { Icon(Icons.Filled.Person, contentDescription = "Artists") }
     )
+    // The tabs are pager pages: a horizontal swipe moves between them,
+    // and tapping the bottom bar animates to the page. The two stay in
+    // sync both ways - the pager's current page drives the bar's
+    // selection, and a bar tap scrolls the pager.
+    val pagerState = rememberPagerState(initialPage = tab) { tabs.size }
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.currentPage }.collect { page ->
+            if (tab != page) tab = page
+        }
+    }
+    // No picked folder, or the persisted grant for it is gone: the
+    // player can read nothing. The banner is also the v1-upgrade
+    // prompt - a path from the all-files era cannot become a SAF
+    // grant, so the pick has to happen once here.
+    val rootUri by app.settings.musicRootUri.collectAsState()
+    val folderGrantOk = rootUri != null && context.contentResolver.persistedUriPermissions.any {
+        it.uri.toString() == rootUri && it.isReadPermission
+    }
     Scaffold(
         topBar = {
             TopAppBar(
@@ -297,7 +373,10 @@ private fun MainScreen(
                 tabs.forEachIndexed { i, def ->
                     NavigationBarItem(
                         selected = tab == i,
-                        onClick = { tab = i },
+                        onClick = {
+                            tab = i
+                            scope.launch { pagerState.animateScrollToPage(i) }
+                        },
                         icon = def.icon,
                         label = { Text(def.label) }
                     )
@@ -306,28 +385,29 @@ private fun MainScreen(
         }
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
-            if (!Environment.isExternalStorageManager()) {
+            if (!folderGrantOk) {
                 Surface(
                     color = MaterialTheme.colorScheme.errorContainer,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable {
-                            val intent = Intent(
-                                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                                Uri.parse("package:${context.packageName}")
-                            )
-                            runCatching { context.startActivity(intent) }
-                        }
+                        .clickable(onClick = onPickFolder)
                 ) {
                     Text(
-                        "Tap to grant file access so the player can read the music folder.",
+                        if (rootUri == null) {
+                            "Tap to choose the music folder the player may read."
+                        } else {
+                            "Access to the music folder was lost. Tap to choose it again."
+                        },
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                         style = MaterialTheme.typography.bodyMedium
                     )
                 }
             }
-            Box(Modifier.fillMaxSize()) {
-                when (tab) {
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.fillMaxSize()
+            ) { page ->
+                when (page) {
                     0 -> PlaylistsTab(
                         pullState = pullState,
                         onOpenPlaylist = { onOpenPlaylist(it.id) }

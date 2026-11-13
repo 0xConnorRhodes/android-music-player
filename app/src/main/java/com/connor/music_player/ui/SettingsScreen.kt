@@ -17,7 +17,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
@@ -26,10 +25,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -45,14 +41,15 @@ import kotlinx.coroutines.launch
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(onBack: () -> Unit) {
+fun SettingsScreen(onBack: () -> Unit, onPickFolder: () -> Unit) {
     val app = App.get()
     val scope = rememberCoroutineScope()
     val dismissDp by app.settings.dismissSwipeDp.collectAsState()
     val rgMode by app.settings.replayGainMode.collectAsState()
     val preampWith by app.settings.preampWithDb.collectAsState()
     val preampWithout by app.settings.preampWithoutDb.collectAsState()
-    val rootPath by app.settings.musicRootPath.collectAsState()
+    val rootName by app.settings.musicRootName.collectAsState()
+    val rootUri by app.settings.musicRootUri.collectAsState()
     val tracks by app.library.tracks.collectAsState()
     val scanning by app.library.scanning.collectAsState()
 
@@ -150,26 +147,22 @@ fun SettingsScreen(onBack: () -> Unit) {
             Spacer(Modifier.height(16.dp))
             SettingHeading("Library")
             SettingNote(
-                "The player reads only the synced music folder below. " +
-                    "Nothing else on the phone is indexed."
+                "The player reads only the music folder you choose with " +
+                    "the system folder picker, through that folder's " +
+                    "read grant. Nothing else on the phone is indexed."
             )
-            var rootDraft by remember(rootPath) { mutableStateOf(rootPath) }
-            OutlinedTextField(
-                value = rootDraft,
-                onValueChange = { rootDraft = it },
-                label = { Text("Music folder") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
+            Text(
+                when {
+                    rootUri == null -> "No folder chosen"
+                    rootName.isNotBlank() -> rootName
+                    else -> "Music folder"
+                },
+                style = MaterialTheme.typography.bodyMedium
             )
-            if (rootDraft != rootPath) {
-                Button(
-                    onClick = {
-                        app.settings.setMusicRootPath(rootDraft)
-                        scope.launch { app.rescanAndPublish() }
-                    },
-                    modifier = Modifier.padding(top = 8.dp)
-                ) { Text("Save and rescan") }
-            }
+            Button(
+                onClick = onPickFolder,
+                modifier = Modifier.padding(top = 8.dp)
+            ) { Text("Change folder") }
             Text(
                 "${tracks.size} tracks indexed",
                 style = MaterialTheme.typography.bodyMedium,

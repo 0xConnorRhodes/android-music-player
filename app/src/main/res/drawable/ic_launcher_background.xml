@@ -1,8 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Solid white backdrop for the black note glyph (Connor's pick,
+     mockup D: strictly black on white). -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <gradient
-        android:angle="270"
-        android:endColor="#7F2FD1"
-        android:startColor="#D532F1"
-        android:type="linear" />
+    <solid android:color="#FFFFFF" />
 </shape>

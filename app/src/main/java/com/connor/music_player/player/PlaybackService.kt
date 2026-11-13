@@ -9,7 +9,7 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
-import androidx.media3.session.DefaultMediaNotification
+import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.connor.music_player.MainActivity
@@ -40,9 +40,10 @@ private class MusicRenderersFactory(context: Context) : DefaultRenderersFactory(
  * changelog).
  *
  * The notification is Media3's own media notification (MediaStyle,
- * transport controls, artwork), provided by DefaultMediaNotification
- * and managed entirely by MediaSessionService: it exists while the
- * service is foreground for playback and is gone when playback stops.
+ * transport controls, artwork), provided by
+ * DefaultMediaNotificationProvider and managed entirely by
+ * MediaSessionService: it exists while the service is foreground
+ * for playback and is gone when playback stops.
  * There is no app-drawn notification and no always-on foreground
  * service. v1 hand-posted a plain "Music Player" notification from
  * onStartCommand to satisfy the foreground-service start window; it
@@ -80,7 +81,7 @@ class PlaybackService : MediaSessionService() {
         // transport controls and the current track's metadata/artwork,
         // on Media3's own channel and notification id (the defaults).
         setMediaNotificationProvider(
-            DefaultMediaNotification.Provider.Builder(this).build()
+            DefaultMediaNotificationProvider.Builder(this).build()
         )
     }
 

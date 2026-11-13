@@ -33,18 +33,23 @@ TOKEN=$(cat "$TOKEN_FILE")
 api() { curl -s -H "x-muse-token: $TOKEN" "$@"; }
 
 send_cmd() { # JSON cmd object -> prints command id
+    # Addressed to the emulator (DEVICE, set below): with no device
+    # field the backend routes to the PRIMARY registered device,
+    # which is Connor's real phone once he has the app installed -
+    # the v1-era version of this scenario predates his install.
     api -X POST "$API/music/commands" -H 'Content-Type: application/json' \
-        -d "{\"cmd\": $1}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])'
+        -d "{\"cmd\": $1, \"device\": \"$DEVICE\"}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])'
 }
 
 wait_result() { # command id -> prints "<status> <latency_ms>" or empty
-    local id="$1" i
+    local id="$1" i out
     for i in $(seq 1 45); do
-        api "$API/music/commands/$id" | python3 -c '
+        out=$(api "$API/music/commands/$id" | python3 -c '
 import json, sys
 d = json.load(sys.stdin); r = d.get("result")
 if r:
-    print(r["status"], r["reported_at_ms"] - d["created_at_ms"])' 2>/dev/null && return 0
+    print(r["status"], r["reported_at_ms"] - d["created_at_ms"])' 2>/dev/null) || out=""
+        if [ -n "$out" ]; then printf '%s' "$out"; return 0; fi
         sleep 2
     done
     return 1

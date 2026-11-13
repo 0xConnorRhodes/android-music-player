@@ -61,7 +61,7 @@ android {
         )
         // Public half of the command-signing keypair (generated
         // 2026-11-12). The private key lives only in sops
-        // (music_player/signingKey in secrets-main.yaml) and is held by
+        // (music_player/signingKey in secrets.yaml) and is held by
         // the API backend; the app verifies with this constant.
         buildConfigField(
             "String",

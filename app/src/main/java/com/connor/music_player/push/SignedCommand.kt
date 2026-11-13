@@ -16,7 +16,7 @@ data class MusicCommand(
 }
 
 /** Why a push payload was refused. Refusals are no longer fully
- *  silent (a deliberate break from the Launcher convention, after the
+ *  silent (a deliberate break from the earlier convention, after the
  *  2026-11-12 stuck-at-"sent" incident): when the command id is known,
  *  the handler reports a failed result with the reason, so the backend
  *  record never sits at "sent" for a push the app actually received.
@@ -39,7 +39,7 @@ object SignedCommand {
      * Parse and verify a push body {"signed": "<payload json>", "sig":
      * "<base64 ed25519>"}. The signature covers the exact UTF-8 bytes of
      * the `signed` string, so no canonicalization is needed. Checks, in
-     * the Launcher's order: well-formed body, signature, kind, command
+     * the shared signed-push order: well-formed body, signature, kind, command
      * id present, expiry, device match, not already used. The trust
      * anchor is [BuildConfig.COMMAND_PUBLIC_KEY_B64]; [publicKeyB64] is
      * injectable for tests. Throws [Reject] on any refusal.

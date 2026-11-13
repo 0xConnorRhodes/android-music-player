@@ -17,8 +17,8 @@ import org.unifiedpush.android.connector.data.PushEndpoint
 import org.unifiedpush.android.connector.data.PushMessage
 
 /**
- * UnifiedPush wake via the ntfy distributor app (the Launcher and
- * Reminders pattern). No foreground service of its own, no persistent
+ * UnifiedPush wake via the ntfy distributor app (the Reminders
+ * pattern). No foreground service of its own, no persistent
  * notification: the distributor starts this service to deliver a
  * command, and playback runs in the Media3 PlaybackService.
  */

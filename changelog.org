@@ -123,7 +123,7 @@ MediaStyle notification with play/pause and skip controls, artwork,
 and track title and artist while playback runs, and no notification
 at all once playback stops. Command reception never depended on it:
 the ntfy distributor wakes the app per push, the same as the
-Launcher app, which has no persistent notification either. The
+reminders pushes: no persistent notification either. The
 startForegroundService pre-start stays, as the audio-focus
 circle-breaker for push-woken playback; the started service now
 posts Media3's media notification instead of the plain one.
@@ -234,11 +234,11 @@ As of this release none of Connor's 387 library files carry
 ReplayGain tags; the app is built so files he tags later just work.
 
 the agent remote control: UnifiedPush built into the player (ntfy
-distributor), Launcher-grade. Commands are Ed25519-signed JSON
+distributor), the shared signed-push format. Commands are Ed25519-signed JSON
 ({signed, sig}) from a dedicated backend module on
 api.example.com (/music/*), with the private key only in sops
 (music_player/signingKey); the app carries the public key and checks,
-in the Launcher's order: signature, kind, id present, expiry (5
+in the shared order: signature, kind, id present, expiry (5
 minutes), device match, not already used. Used IDs are marked before
 acting, so a replay can never execute twice; refusals are silent (a
 local history entry only). The phone reports started/failed plus a

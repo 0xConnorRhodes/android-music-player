@@ -73,6 +73,39 @@ class SignedCommandTest {
     }
 
     @Test
+    fun expiredRejectCarriesCommandId() {
+        try {
+            SignedCommand.parse(body(), 1_999_999_999_001L, "test-device", { false }, pub)
+            fail("expected Expired")
+        } catch (e: Reject.Expired) {
+            // The handler reports refusals against this id; without it
+            // the record would sit at "sent" (the 2026-11-12 incident).
+            assertEquals("music-test-command-1", e.commandId)
+        }
+    }
+
+    @Test
+    fun wrongDeviceRejectCarriesCommandId() {
+        try {
+            SignedCommand.parse(body(), nowOk(), "other-device", { false }, pub)
+            fail("expected WrongDevice")
+        } catch (e: Reject.WrongDevice) {
+            assertEquals("music-test-command-1", e.commandId)
+        }
+    }
+
+    @Test
+    fun badSignatureRejectCarriesNoId() {
+        // Nothing readable means nothing to report against.
+        try {
+            SignedCommand.parse(body(signed = payload.replace("pl-123", "pl-9")), nowOk(), "test-device", { false }, pub)
+            fail("expected BadSignature")
+        } catch (e: Reject.BadSignature) {
+            assertEquals("", e.commandId)
+        }
+    }
+
+    @Test
     fun wrongDeviceIsRefused() {
         expectReject<Reject.WrongDevice> {
             SignedCommand.parse(body(), nowOk(), "other-device", { false }, pub)

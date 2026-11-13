@@ -79,15 +79,22 @@ object PushRegistrar {
 
 /**
  * One signed push in, one command execution and one result report out.
- * Refusals (bad signature, expired, wrong device, replay) are silent:
- * a history entry only, no report - the backend's record simply stays
- * at "sent" for a refused push, exactly like the Launcher.
+ * Refusals with a known command id are reported as failed results (the
+ * 2026-11-12 incident: refused pushes sat at "sent" with no trace);
+ * replays and unreadable payloads stay silent. Every received push also
+ * refreshes this device's registration as a liveness heartbeat.
  */
 object CommandHandler {
     private const val TAG = "MusicCommandHandler"
 
     suspend fun handle(ctx: Context, raw: String, nowMs: Long = System.currentTimeMillis()) {
         val deviceId = PushStore.deviceId(ctx)
+        // A received push proves this device is alive: refresh its
+        // registration (idempotent upsert server-side) so the backend
+        // can tell live rows from stale ones. Do this even if the push
+        // turns out to be refused - a refusal is exactly the moment the
+        // backend most needs a fresh timestamp on the receiving row.
+        PushRegistrar.shipSavedEndpoint(ctx)
         // Deliver any reports earlier wakes could not get out (the
         // process may have been frozen before their POSTs completed).
         flushPendingReports(ctx, deviceId)
@@ -95,7 +102,16 @@ object CommandHandler {
             SignedCommand.parse(raw, nowMs, deviceId, isUsed = { PushStore.isUsed(ctx, it) })
         } catch (e: Reject) {
             Log.w(TAG, "refused push: ${e.reason}")
-            PushStore.addHistory(ctx, HistoryEntry(nowMs, "", "push", "rejected: ${e.reason}"))
+            PushStore.addHistory(ctx, HistoryEntry(nowMs, e.commandId, "push", "rejected: ${e.reason}"))
+            // Break the silence that left the 2026-11-12 incident stuck
+            // at "sent": an expired/wrong-device/malformed push the app
+            // RECEIVED is reported back (with the receiving device id in
+            // the body, so the backend can land it as a wrong-device
+            // diagnosis). Replays and id-less refusals stay silent - a
+            // replay's record already holds the original result.
+            if (e.commandId.isNotBlank() && e !is Reject.Replay) {
+                report(ctx, e.commandId, deviceId, CommandResult.failed("refused: ${e.reason}"))
+            }
             return
         }
         // Mark used BEFORE acting, so a replay can never execute twice

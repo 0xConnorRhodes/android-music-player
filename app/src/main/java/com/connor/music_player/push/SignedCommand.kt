@@ -15,14 +15,21 @@ data class MusicCommand(
     val action: String get() = cmd.optString("action", "")
 }
 
-/** Why a push payload was refused. Refusals are silent: no report back,
- *  only a local history entry (the Launcher convention). */
-sealed class Reject(val reason: String) : Exception(reason) {
-    class Malformed(msg: String) : Reject("malformed: $msg")
+/** Why a push payload was refused. Refusals are no longer fully
+ *  silent (a deliberate break from the Launcher convention, after the
+ *  2026-11-12 stuck-at-"sent" incident): when the command id is known,
+ *  the handler reports a failed result with the reason, so the backend
+ *  record never sits at "sent" for a push the app actually received.
+ *  Truly unreadable payloads (bad signature, no id) stay silent - there
+ *  is no id to report against. Replay stays silent too: the record
+ *  already carries the original run's result, and overwriting it would
+ *  erase the true outcome. */
+sealed class Reject(val reason: String, val commandId: String = "") : Exception(reason) {
+    class Malformed(msg: String, id: String = "") : Reject("malformed: $msg", id)
     class BadSignature : Reject("bad signature")
-    class Expired : Reject("expired")
-    class WrongDevice : Reject("wrong device")
-    class Replay : Reject("replay")
+    class Expired(id: String) : Reject("expired", id)
+    class WrongDevice(id: String) : Reject("wrong device", id)
+    class Replay(id: String) : Reject("replay", id)
 }
 
 object SignedCommand {
@@ -74,14 +81,14 @@ object SignedCommand {
         val id = payload.optString("id", "")
         if (id.isBlank()) throw Reject.Malformed("missing command id")
         val exp = payload.optLong("exp", 0)
-        if (exp <= 0) throw Reject.Malformed("missing expiry")
-        if (nowMs > exp) throw Reject.Expired()
+        if (exp <= 0) throw Reject.Malformed("missing expiry", id)
+        if (nowMs > exp) throw Reject.Expired(id)
         val device = payload.optString("device", "")
-        if (device.isNotBlank() && device != expectedDeviceId) throw Reject.WrongDevice()
-        if (isUsed(id)) throw Reject.Replay()
+        if (device.isNotBlank() && device != expectedDeviceId) throw Reject.WrongDevice(id)
+        if (isUsed(id)) throw Reject.Replay(id)
         val cmd = payload.optJSONObject("cmd")
-            ?: throw Reject.Malformed("missing cmd")
-        if (cmd.optString("action", "").isBlank()) throw Reject.Malformed("missing cmd.action")
+            ?: throw Reject.Malformed("missing cmd", id)
+        if (cmd.optString("action", "").isBlank()) throw Reject.Malformed("missing cmd.action", id)
         return MusicCommand(
             id = id,
             issuedAtMs = payload.optLong("iat", 0),

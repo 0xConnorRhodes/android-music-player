@@ -56,16 +56,14 @@ if r:
 }
 
 our_device_id() {
-    local model
-    model=$(adb_e shell getprop ro.product.model | tr -d '\r')
-    api "$API/music/devices" | MODEL="$model" python3 -c '
-import json, os, sys
-devs = json.load(sys.stdin)["devices"]
-for d in devs:
-    if d["name"] == os.environ["MODEL"]:
-        print(d["device_id"]); break
-else:
-    print(devs[-1]["device_id"] if devs else "")'
+    # The app's own deviceId, read from its prefs with run-as: exact,
+    # and immune to stale same-named rows. (2026-11-12: the prune job
+    # wiped the AVD, the app minted a fresh deviceId, the OLD row stayed
+    # behind on the backend under the same model name, and matching by
+    # name addressed the dead one - the scenario silently reproduced the
+    # real-phone incident on itself: push 200, record stuck at "sent".)
+    adb_e shell "run-as $PKG cat shared_prefs/music_push.xml" 2>/dev/null \
+        | grep -oE '<string name="device_id">[^<]+' | sed 's/.*>'// | tr -d '\r'
 }
 
 # --- distributor up, app launched, endpoint registered -----------------

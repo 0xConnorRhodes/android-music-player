@@ -139,7 +139,7 @@ private fun AppNav() {
                         uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
                     )
                 }
-                val name = runCatching { DocumentFile.fromTreeUri(context, uri).name }
+                val name = runCatching { DocumentFile.fromTreeUri(context, uri)?.name }
                     .getOrNull()?.ifBlank { null } ?: "Music folder"
                 app.settings.setMusicRoot(uri.toString(), name)
                 scope.launch { app.rescanAndPublish() }

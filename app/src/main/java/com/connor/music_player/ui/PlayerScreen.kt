@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -142,10 +143,16 @@ fun PlayerScreen(onBack: () -> Unit, initialPage: Int) {
                 }
             }
     ) {
-        if (page == 1) {
-            QueuePane(onShowPlayer = { page = 0 }, onCollapse = { dismiss() })
-        } else {
-            PlayerPane(onShowQueue = { page = 1 }, onCollapse = { dismiss() })
+        // The overlay draws edge to edge; the panes' top bars must
+        // clear the status bar (and a top camera cutout) themselves.
+        // The Surface background still fills the whole window behind
+        // them, including during the dismiss drag.
+        Box(Modifier.fillMaxSize().statusBarsPadding()) {
+            if (page == 1) {
+                QueuePane(onShowPlayer = { page = 0 }, onCollapse = { dismiss() })
+            } else {
+                PlayerPane(onShowQueue = { page = 1 }, onCollapse = { dismiss() })
+            }
         }
     }
 }

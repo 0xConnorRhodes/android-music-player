@@ -1,0 +1,146 @@
+package com.connor.music_player.data
+
+import com.connor.music_player.tags.ReplayGainTags
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * One indexed audio file. [relPath] is the path relative to the music
+ * root, '/'-separated; it is the track's identity everywhere (queue,
+ * playlists, catalog docs, commands).
+ */
+data class Track(
+    val relPath: String,
+    val title: String,
+    val artist: String,
+    val album: String,
+    val albumArtist: String,
+    val genre: String? = null,
+    val trackNumber: Int? = null,
+    val discNumber: Int? = null,
+    val durationMs: Long = 0,
+    val sizeBytes: Long = 0,
+    val mtimeMs: Long = 0,
+    /** App-private cached embedded art, or the album folder's cover file. */
+    val artworkPath: String? = null,
+    val replayGain: ReplayGainTags = ReplayGainTags()
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("relPath", relPath)
+        put("title", title)
+        put("artist", artist)
+        put("album", album)
+        put("albumArtist", albumArtist)
+        put("genre", genre ?: JSONObject.NULL)
+        put("trackNumber", trackNumber ?: JSONObject.NULL)
+        put("discNumber", discNumber ?: JSONObject.NULL)
+        put("durationMs", durationMs)
+        put("sizeBytes", sizeBytes)
+        put("mtimeMs", mtimeMs)
+        put("artworkPath", artworkPath ?: JSONObject.NULL)
+        put("rgTrackGain", replayGain.trackGainDb?.toDouble() ?: JSONObject.NULL)
+        put("rgAlbumGain", replayGain.albumGainDb?.toDouble() ?: JSONObject.NULL)
+        put("rgTrackPeak", replayGain.trackPeak?.toDouble() ?: JSONObject.NULL)
+        put("rgAlbumPeak", replayGain.albumPeak?.toDouble() ?: JSONObject.NULL)
+    }
+
+    companion object {
+        fun fromJson(o: JSONObject): Track = Track(
+            relPath = o.getString("relPath"),
+            title = o.optString("title"),
+            artist = o.optString("artist"),
+            album = o.optString("album"),
+            albumArtist = o.optString("albumArtist"),
+            genre = o.optStringOrNull("genre"),
+            trackNumber = o.optIntOrNull("trackNumber"),
+            discNumber = o.optIntOrNull("discNumber"),
+            durationMs = o.optLong("durationMs"),
+            sizeBytes = o.optLong("sizeBytes"),
+            mtimeMs = o.optLong("mtimeMs"),
+            artworkPath = o.optStringOrNull("artworkPath"),
+            replayGain = ReplayGainTags(
+                trackGainDb = o.optFloatOrNull("rgTrackGain"),
+                albumGainDb = o.optFloatOrNull("rgAlbumGain"),
+                trackPeak = o.optFloatOrNull("rgTrackPeak"),
+                albumPeak = o.optFloatOrNull("rgAlbumPeak")
+            )
+        )
+    }
+}
+
+/** An album as the UI groups it: same albumArtist + album name. */
+data class Album(
+    val artist: String,
+    val name: String,
+    val tracks: List<Track>
+) {
+    val artworkPath: String? get() = tracks.firstOrNull { it.artworkPath != null }?.artworkPath
+}
+
+/** A playlist. [id] is a UUID; [trackIds] are track relPaths, in order. */
+data class Playlist(
+    val id: String,
+    val name: String,
+    val trackIds: List<String> = emptyList(),
+    val updatedAt: String = "",
+    val deleted: Boolean = false
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("id", id)
+        put("name", name)
+        put("trackIds", JSONArray(trackIds))
+        put("updatedAt", updatedAt)
+        put("deleted", deleted)
+    }
+
+    companion object {
+        fun fromJson(o: JSONObject): Playlist {
+            val ids = o.optJSONArray("trackIds") ?: JSONArray()
+            return Playlist(
+                id = o.getString("id"),
+                name = o.optString("name"),
+                trackIds = List(ids.length()) { ids.optString(it) },
+                updatedAt = o.optString("updatedAt"),
+                deleted = o.optBoolean("deleted")
+            )
+        }
+    }
+}
+
+/** Where a queue came from; drives the Up Next label and ReplayGain SMART. */
+enum class QueueContextType { PLAYLIST, ALBUM, ARTIST, ALL_TRACKS, SEARCH }
+
+data class QueueContext(
+    val type: QueueContextType,
+    val label: String,
+    /** Playlist id or album key, when the context has one. */
+    val ref: String? = null
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("type", type.name)
+        put("label", label)
+        put("ref", ref ?: JSONObject.NULL)
+    }
+
+    companion object {
+        fun fromJson(o: JSONObject): QueueContext = QueueContext(
+            type = runCatching { QueueContextType.valueOf(o.getString("type")) }
+                .getOrDefault(QueueContextType.ALL_TRACKS),
+            label = o.optString("label"),
+            ref = o.optStringOrNull("ref")
+        )
+    }
+}
+
+fun JSONObject.optStringOrNull(key: String): String? =
+    if (isNull(key)) null else optString(key).ifEmpty { null }
+
+fun JSONObject.optIntOrNull(key: String): Int? =
+    if (isNull(key)) null else optInt(key)
+
+fun JSONObject.optFloatOrNull(key: String): Float? =
+    if (isNull(key)) null else optDouble(key).toFloat()
+
+/** ISO-8601 UTC timestamp for sync documents. */
+fun nowIso(): String =
+    java.time.format.DateTimeFormatter.ISO_INSTANT.format(java.time.Instant.now())

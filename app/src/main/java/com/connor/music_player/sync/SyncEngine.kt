@@ -1,0 +1,175 @@
+package com.connor.music_player.sync
+
+import android.net.Uri
+import com.connor.music_player.data.LibraryStore
+import com.connor.music_player.data.Playlist
+import com.connor.music_player.data.PlaylistStore
+import com.connor.music_player.data.QueueStore
+import com.connor.music_player.data.ScanResult
+import com.connor.music_player.data.Track
+import com.connor.music_player.data.nowIso
+import com.connor.music_player.player.PlayerConnection
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Reconciles the local stores with the infra-music_player database:
+ * playlists (two-way, last-writer-wins by updatedAt), the track catalog
+ * (one-way publish after each scan), and the now-playing document
+ * (one-way publish on playback changes). Everything is best-effort: a
+ * failure leaves the local state authoritative and the next trigger
+ * retries (the android-dev local-first rule). A document's updatedAt is
+ * written by the mutator and pushed verbatim, so this device's own
+ * pushes read back as "already synced" rather than as newer remote
+ * state (the reconcile trap).
+ */
+class SyncEngine(
+    private val api: CouchApi,
+    private val library: LibraryStore,
+    private val playlists: PlaylistStore,
+    private val queue: QueueStore,
+    private val player: PlayerConnection,
+    private val deviceName: () -> String,
+    private val online: () -> Boolean
+) {
+
+    // --- Playlists ---
+
+    suspend fun syncPlaylists() = withContext(Dispatchers.IO) {
+        if (!online()) return@withContext
+        runCatching {
+            val remote = api.getByPrefix("playlist:").map { docToPlaylist(it) }
+            val remoteById = remote.associateBy { it.id }
+            // Pull: remote wins where its updatedAt is newer than local.
+            for (r in remote) {
+                val local = playlists.byId(r.id)
+                if (local == null || r.updatedAt > local.updatedAt) {
+                    playlists.applyRemote(r)
+                }
+            }
+            // Push: local wins where it is newer (or unknown remotely).
+            for (local in playlists.dirtyPlaylists()) {
+                val r = remoteById[local.id]
+                if (r == null || local.updatedAt >= r.updatedAt) {
+                    if (api.putDoc(playlistToDoc(local))) {
+                        playlists.markClean(local.id)
+                    }
+                } else {
+                    playlists.markClean(local.id)
+                }
+            }
+        }
+    }
+
+    private fun playlistToDoc(p: Playlist): JSONObject = JSONObject().apply {
+        put("_id", "playlist:" + p.id)
+        put("type", "playlist")
+        put("name", p.name)
+        put("trackIds", JSONArray(p.trackIds))
+        put("updatedAt", p.updatedAt)
+        put("deleted", p.deleted)
+        put("device", deviceName())
+    }
+
+    private fun docToPlaylist(doc: JSONObject): Playlist {
+        val ids = doc.optJSONArray("trackIds") ?: JSONArray()
+        return Playlist(
+            id = doc.getString("_id").removePrefix("playlist:"),
+            name = doc.optString("name"),
+            trackIds = List(ids.length()) { ids.optString(it) },
+            updatedAt = doc.optString("updatedAt"),
+            deleted = doc.optBoolean("deleted")
+        )
+    }
+
+    // --- Catalog ---
+
+    /** Publish scan results: changed tracks up, removed tracks tombstoned,
+     *  and the summary doc refreshed. */
+    suspend fun publishCatalog(scan: ScanResult, rootPath: String) = withContext(Dispatchers.IO) {
+        if (!online()) return@withContext
+        runCatching {
+            val docs = mutableListOf<JSONObject>()
+            val byPath = scan.tracks.associateBy { it.relPath }
+            for (path in scan.changedPaths) {
+                byPath[path]?.let { docs.add(trackToDoc(it)) }
+            }
+            val now = nowIso()
+            for (path in scan.removedPaths) {
+                docs.add(JSONObject().apply {
+                    put("_id", trackDocId(path))
+                    put("type", "track")
+                    put("relPath", path)
+                    put("deleted", true)
+                    put("updatedAt", now)
+                    put("device", deviceName())
+                })
+            }
+            if (docs.isNotEmpty()) api.bulkPut(docs)
+            api.putDoc(JSONObject().apply {
+                put("_id", "catalog")
+                put("type", "catalog")
+                put("trackCount", scan.tracks.size)
+                put("updatedAt", now)
+                put("device", deviceName())
+                put("root", rootPath)
+            })
+        }
+    }
+
+    private fun trackToDoc(t: Track): JSONObject = JSONObject().apply {
+        put("_id", trackDocId(t.relPath))
+        put("type", "track")
+        put("title", t.title)
+        put("artist", t.artist)
+        put("album", t.album)
+        put("albumArtist", t.albumArtist)
+        put("relPath", t.relPath)
+        put("trackNumber", t.trackNumber ?: JSONObject.NULL)
+        put("discNumber", t.discNumber ?: JSONObject.NULL)
+        put("durationMs", t.durationMs)
+        put("genre", t.genre ?: JSONObject.NULL)
+        put("sizeBytes", t.sizeBytes)
+        put("updatedAt", nowIso())
+        put("device", deviceName())
+    }
+
+    // --- Now playing ---
+
+    suspend fun publishNowPlaying() = withContext(Dispatchers.IO) {
+        if (!online()) return@withContext
+        runCatching {
+            val np = player.nowPlaying.value
+            val q = queue.state.value
+            val doc = JSONObject().apply {
+                put("_id", "now_playing")
+                put("type", "now_playing")
+                if (np == null) {
+                    put("state", "stopped")
+                    put("relPath", JSONObject.NULL)
+                } else {
+                    put("state", if (np.isPlaying) "playing" else "paused")
+                    put("relPath", np.relPath)
+                    put("title", np.title)
+                    put("artist", np.artist)
+                    put("album", np.album)
+                    put("durationMs", np.durationMs)
+                }
+                put("positionMs", player.positionMs.value)
+                put("queue", JSONArray(q.items))
+                put("queueIndex", q.currentIndex)
+                put("contextType", q.context?.type?.name ?: JSONObject.NULL)
+                put("contextLabel", q.context?.label ?: JSONObject.NULL)
+                put("updatedAt", nowIso())
+                put("device", deviceName())
+            }
+            api.putDoc(doc)
+        }
+    }
+
+    companion object {
+        fun trackDocId(relPath: String): String = "track:" + Uri.encode(relPath)
+    }
+}

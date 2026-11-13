@@ -1,0 +1,135 @@
+* v1 - first release: library player with CouchDB playlists, pull-down search, ReplayGain, and the agent remote control
+<2026-11-12 Thu>
+
+A new app: a player for the synced music folder only (MediaStore is
+never touched), built on the Podcasts architecture. Design was settled
+with Connor across two grilling rounds on 2026-11-12; the mockup lives
+in the Music Player Mockup space.
+
+Library: the app scans the configured music root (default
+/storage/emulated/0/Music, the file-sync mirror), reads embedded tags
+with JAudiotagger, and indexes by tags with folder names as the
+fallback wherever a tag is absent (title from the file name, artist
+from the top folder, album from its folder, album artist from the
+artist). The index persists as JSON so unchanged files (size + mtime
+match) are not re-parsed. Artwork is the album folder's cover file
+first, embedded art second (cached app-private). Ordering inside an
+album is disc, then tag track number, then file name. Tabs are
+Playlists, Tracks, Albums, Artists, in that order; Playlists and
+Tracks are the main surfaces.
+
+Playback: Media3 MediaSessionService + ExoPlayer behind a
+MediaController (PlayerConnection), the Podcasts shape. Tapping a
+track queues the list it came from (context queue) with the usual
+Play next / Play last, long-press drag reorder, and swipe to remove
+on top. Plain track transitions: no gapless, no crossfade. Repeat one
+is the default state at every launch (deliberately not persisted;
+Connor's usual listening is one song on repeat until he picks
+another), and the repeat control cycles repeat one, repeat all, off.
+No playback speed control, no Android Auto.
+
+Player UI: the player is an overlay, not a nav destination. The mini
+player copies the Podcasts spec: 76dp row, 56dp cover, title over
+subtitle, queue button with count badge, 3dp progress hairline, tap
+to expand, and swipe up to expand with drag-linked finger-following
+motion. The full player keeps the seek bar and transport fixed while
+the artwork pane absorbs layout changes; swipe-down dismiss is
+finger-following with the positional commit distance configurable in
+Settings (50/100/150/200dp, default 150).
+
+Search: the Notes app pull-to-search component, both triggers -
+pulling down on a list already at its top, and pulling down on the
+title bar from any scroll position - opens a full-screen global
+search overlay over titles, artists, and albums, from any tab.
+Dismissal is instant, per the Notes convention.
+
+Playlists live in CouchDB (database infra-music_player), not .m3u
+files: the five legacy playlists were migrated in with names, track
+order, and membership verified against the .m3u sources, and the
+_playlists folder was removed from the library afterward. The store
+is local-first: the on-disk JSON is authoritative, edits mark the
+playlist dirty, and the sync engine reconciles two-way with CouchDB
+last-writer-wins by updatedAt (a mutation's own timestamp is pushed
+verbatim, so this device's pushes never read back as newer remote
+state). Deleted playlists are tombstones. The app's editor supports
+create, rename, delete, add, remove, and drag reorder, and works
+fully offline.
+
+ReplayGain: tags are read from the files themselves (never CouchDB),
+per format - FLAC Vorbis comments, MP3 ID3v2 TXXX frames (RVA2/RGAD
+and LAME-header values ignored), M4A freeform atoms
+----:com.apple.iTunes:REPLAYGAIN_*. Parsed 0.0 counts as absent.
+Mode is Smart by default: album gain when the queue is the track's
+own album in order, track gain otherwise (including repeat one);
+Track, Album, and Off overrides live in Settings. A missing selected
+gain falls back to the other; none at all means no gain. Two preamps
+(with and without tags, both default 0 dB). Clipping prevention caps
+the effective gain at -20*log10(peak) with the peak matching the gain
+used; a missing peak counts as 1.0. Gain is applied by a custom
+Media3 AudioProcessor scaling PCM, with a hard clamp as backstop.
+As of this release none of Connor's 387 library files carry
+ReplayGain tags; the app is built so files he tags later just work.
+
+the agent remote control: UnifiedPush built into the player (ntfy
+distributor), Launcher-grade. Commands are Ed25519-signed JSON
+({signed, sig}) from a dedicated backend module on
+api.example.com (/music/*), with the private key only in sops
+(music_player/signingKey); the app carries the public key and checks,
+in the Launcher's order: signature, kind, id present, expiry (5
+minutes), device match, not already used. Used IDs are marked before
+acting, so a replay can never execute twice; refusals are silent (a
+local history entry only). The phone reports started/failed plus a
+reason back to the backend, and the agent polls the command record.
+Scope: play playlist/track/album/artist, pause, resume, next,
+previous, stop, queue play next / play last / remove / move / clear,
+set repeat, set shuffle. Playlist edits never travel by push: the agent
+writes the CouchDB playlist docs directly and the app reconciles.
+
+Catalog and now-playing: after each scan the player publishes one
+track:<url-encoded relPath> document per track to infra-music_player
+plus a catalog summary document (track count, timestamp, device,
+root); removals publish tombstones. A now_playing document tracks the
+current track, context, playing state, position, and queue, so
+the agent can answer "what's playing" and a future web player can read
+the same state. Publishing is best-effort and never blocks playback;
+a WorkManager job republishes every six hours as a safety net.
+
+SPIKE RESULT (2026-11-12, AVD against the live backend): can a
+push-woken background process start playback headlessly? The signed
+command itself arrives in about a second and executes in-process,
+and while the app is warm the direct path starts playback in-process
+too (a foreground pause command reported in 278 ms; a warm play in
+1.7 s). From a genuinely cold state, no: Android's audio-focus
+hardening denies ExoPlayer's focus request for background apps
+(logcat: "Focus request DENIED ... AudioFocusManager ... procState"
+from AS.HardeningEnforcer, then "Audio focus request blocked by
+hardening"), so the player sits paused and never starts. Three
+successive barriers were found and fixed on the way: (1) Media3
+controller calls from the push thread threw "called from a wrong
+thread" - command execution now runs on the main dispatcher; (2) a
+foreground-service pre-start (startForegroundService; the service
+goes foreground on Media3's own notification id/channel in
+onStartCommand) is allowed from the wake but still does not satisfy
+the focus gate on this Android build, so it is kept only as a first
+attempt; (3) a plain startActivity for the trampoline is BAL-blocked
+from the woken process (result code 102). The shipped fallback is a
+full-screen-intent notification whose system launch opens the
+translucent trampoline: with the device asleep it wakes the screen,
+runs the command in the foreground where focus is granted, and
+starts playback - measured 11.2 s end to end cold with the original
+8 s start-confirmation wait (then cut to 4 s, putting the cold path
+at roughly 7 s), 1.2 to 1.7 s warm via the direct path, and 370 ms
+in the e2e run where the app was already warm. One more spike-era fix: handlers finished but their
+result reports sometimes never arrived when the process had been
+cold (cached-app freezer); undelivered reports now persist and flush
+on the next wake or app open. The trampoline needs the system's
+full-screen notification permission for Music Player, a one-time
+Settings grant; without it the notification degrades to a tappable
+heads-up.
+
+Backend and the agent tooling: modules/music_player.py +
+music_player_api.py on the API service (devices, commands, results,
+health), MUSIC_PLAYER env wiring in fastapi.nix, and a agent-side
+CLI (music.py in the local-music-player skill) that resolves names
+against the CouchDB catalog, always asks on ambiguity (the agent's
+rule), sends commands, and polls their results.

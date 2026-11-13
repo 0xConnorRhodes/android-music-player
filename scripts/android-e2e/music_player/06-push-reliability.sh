@@ -3,23 +3,31 @@
 #
 # States × full-screen-intent permission, two repetitions each:
 #   warm      app foreground
-#   bg        HOME pressed, process alive, screen on
-#   killed    am kill (cached-app process death; never force-stop:
-#             stopped state drops REGISTER broadcasts and pushes)
-#   asleep    screen off (KEYCODE_SLEEP), device awake only by the push
+#   bg        HOME pressed, process alive, screen ON, unlocked
+#   killed    am kill after backgrounding (process death; verified via
+#             pidof - never force-stop: stopped state drops broadcasts)
+#   asleep    screen OFF (KEYCODE_SLEEP, verified), push must wake it
 #
 # Every started command is confirmed three ways: the backend record
-# carries result=started, the device's media session is playing, and
+# carries result=started, the device's media session is PLAYING, and
 # the now_playing document in CouchDB moved to the track. Latency
-# (created→reported) is recorded per run.
+# (created→reported) and the screen state are recorded per row.
 #
-# Expected shape (from the v1 spike + this fix): with the full-screen
-# intent permission granted, every state reports started (cold states
-# via the trampoline, ~7s). Without it, warm still starts (direct
-# path, foreground focus) but background/cold states fail with
-# "playback did not start" - the degraded mode the app now banners
-# about. The scenario asserts the guaranteed invariants and PRINTS the
-# full matrix; failures outside the expected shape exit non-zero.
+# Expected shape (measured 2026-11-12 on this rig + the v1 spike):
+#   - warm always starts (direct path, foreground focus).
+#   - asleep with FSI granted always starts (the full-screen intent
+#     fires over the keyguard, the trampoline runs the command in the
+#     foreground - the ~7s cold path).
+#   - bg and killed with the screen ON are inherently probabilistic:
+#     a full-screen intent degrades to a heads-up notification on an
+#     unlocked, screen-on device, so those states succeed only when
+#     the direct path wins the audio-focus lottery (it depends on the
+#     process state the woken app carries - sometimes allowed, often
+#     denied). The matrix records the rate; it does not assert it.
+#   - Without the FSI grant, asleep cold commands fail with
+#     "playback did not start" - the degraded mode the app now banners.
+# The scenario asserts the guaranteed invariants and PRINTS the full
+# matrix; anything outside the expected shape exits non-zero.
 #
 # Needs, on the ThinkPad host:
 #   MUSIC_E2E_TOKEN_FILE        file holding only the muse token
@@ -35,7 +43,7 @@ TOKEN_FILE="${MUSIC_E2E_TOKEN_FILE:-/tmp/music-e2e-token}"
 NTFY_APK="${MUSIC_E2E_NTFY_APK:-/tmp/ntfy.apk}"
 COUCH_PASS_FILE="${MUSIC_E2E_COUCH_PASS_FILE:-/tmp/music-e2e-couch-pass}"
 [ -f "$TOKEN_FILE" ] || { echo "missing token file $TOKEN_FILE"; exit 1; }
-[ -f "$COUCH_PASS_FILE" ] || COUCH_PASS_FILE=""
+[ -f "$COUCH_PASS_FILE" ] || { echo "missing couch pass file $COUCH_PASS_FILE"; exit 1; }
 TOKEN=$(cat "$TOKEN_FILE")
 
 api() { curl -s -H "x-muse-token: $TOKEN" "$@"; }
@@ -65,10 +73,8 @@ media_playing() { # -> 0 if the app's media session reports PLAYING
         | grep -A12 "$PKG" | grep -q "state=PLAYING"
 }
 
-now_playing_relpath() { # -> current now_playing relPath or ""
-    local pass="$1"
-    [ -n "$pass" ] || { echo ""; return; }
-    curl -s -u "connor:$pass" "$COUCH/now_playing" \
+now_playing_relpath() {
+    curl -s -u "connor:$(cat "$COUCH_PASS_FILE")" "$COUCH/now_playing" \
         | python3 -c 'import json,sys
 try: print(json.load(sys.stdin).get("relPath", ""))
 except Exception: print("")'
@@ -79,13 +85,8 @@ our_device_id() {
         | grep -oE '<string name="device_id">[^<]+' | sed 's/.*>//' | tr -d '\r'
 }
 
-couch_pass() {
-    if [ -n "$COUCH_PASS_FILE" ] && [ -f "$COUCH_PASS_FILE" ]; then
-        cat "$COUCH_PASS_FILE"
-    else
-        sops -d --extract '["couchdb"]["adminPassword"]' \
-            "$(git -C "$(dirname "${BASH_SOURCE[0]}")/../../../.." rev-parse --show-toplevel)/secrets/secrets-android-apps.yaml" 2>/dev/null || true
-    fi
+screen_state() {
+    adb_e shell dumpsys power 2>/dev/null | grep -oE "mWakefulness=[A-Za-z]+" | head -1 | cut -d= -f2
 }
 
 # --- distributor up, app launched, endpoint registered -----------------
@@ -113,10 +114,9 @@ for i in $(seq 1 30); do
 done
 [ -n "$DEVICE" ] || { echo "app never registered an endpoint"; e2e_screenshot matrix-noreg; exit 1; }
 echo "registered device: $DEVICE"
-CPASS=$(couch_pass)
 TRACK='{"action": "play_track", "relPath": "E2E Artist/First Album/01 - Alpha Tone.mp3"}'
 
-# --- state transitions --------------------------------------------------
+# --- state transitions (each verifies it achieved the state) ------------
 
 prep_warm() {
     adb_e shell input keyevent 224 >/dev/null 2>&1 # WAKEUP
@@ -124,43 +124,69 @@ prep_warm() {
     e2e_launch "$PKG/.MainActivity"
     e2e_wait_text "Playlists" 20
 }
+
 prep_bg() {
     adb_e shell input keyevent 224 >/dev/null 2>&1
+    sleep 1
     e2e_launch "$PKG/.MainActivity"
     e2e_wait_text "Playlists" 20
     adb_e shell input keyevent HOME >/dev/null
-    sleep 2
+    sleep 3
+    # bg means: process alive, app NOT foreground
+    adb_e shell pidof "$PKG" >/dev/null || return 1
+    adb_e shell dumpsys activity lru 2>/dev/null | grep -q "TOP.*$PKG" && return 1
+    return 0
 }
+
 prep_killed() {
     adb_e shell input keyevent 224 >/dev/null 2>&1
-    adb_e shell input keyevent HOME >/dev/null
     sleep 1
-    adb_e shell am kill "$PKG" >/dev/null 2>&1 || true
+    e2e_launch "$PKG/.MainActivity"
+    e2e_wait_text "Playlists" 20
+    adb_e shell input keyevent HOME >/dev/null
     sleep 3
+    # am kill only takes cached processes: verify it actually died, retry once
+    for i in 1 2; do
+        adb_e shell am kill "$PKG" >/dev/null 2>&1 || true
+        sleep 3
+        adb_e shell pidof "$PKG" >/dev/null || return 0
+    done
+    return 1
 }
+
 prep_asleep() {
     adb_e shell input keyevent HOME >/dev/null
-    sleep 1
-    adb_e shell input keyevent 223 >/dev/null 2>&1 # SLEEP
-    sleep 3
-    adb_e shell dumpsys power | grep -q "mWakefulness=Asleep" \
-        || { echo "device did not fall asleep"; return 1; }
+    sleep 2
+    for i in 1 2 3; do
+        adb_e shell input keyevent 223 >/dev/null 2>&1 # SLEEP
+        sleep 3
+        adb_e shell dumpsys power | grep -q "mWakefulness=Asleep" && return 0
+        adb_e shell input keyevent 224 >/dev/null 2>&1 # wake, settle, retry
+        sleep 2
+    done
+    return 1
 }
 
-cleanup_playback() { # stop command + wait, leave no session behind
-    local cid out
-    cid=$(send_cmd '{"action": "stop"}' "$DEVICE") || return 0
-    out=$(wait_result "$cid" 45 || true)
-    sleep 1
+cleanup_playback() { # wake + stop command, leave no session behind
     adb_e shell input keyevent 224 >/dev/null 2>&1
+    sleep 1
+    local cid
+    cid=$(send_cmd '{"action": "stop"}' "$DEVICE") || return 0
+    wait_result "$cid" 45 >/dev/null || true
+    sleep 1
 }
 
-run_one() { # fsi state rep -> prints "status|reason|latency" and checks
-    local fsi="$1" state="$2" rep="$3" cid out status reason lat msess before_np after_np
+run_one() { # fsi state rep -> emits a MATRIX row
+    local fsi="$1" state="$2" rep="$3" cid out status reason lat triple scr before_np after_np
     adb_e shell cmd appops set "$PKG" USE_FULL_SCREEN_INTENT "$fsi" >/dev/null 2>&1
-    "prep_$state"
+    if ! "prep_$state"; then
+        echo "MATRIX|$fsi|$state|$rep|PREP_FAILED||-|$(screen_state)" | tee -a "$E2E_OUT/matrix.txt"
+        cleanup_playback
+        return 1
+    fi
     adb_e logcat -c >/dev/null 2>&1 || true
-    before_np=$(now_playing_relpath "$CPASS")
+    scr=$(screen_state)
+    before_np=$(now_playing_relpath)
     cid=$(send_cmd "$TRACK" "$DEVICE")
     out=$(wait_result "$cid" 90) || out=""
     if [ -n "$out" ]; then
@@ -170,36 +196,38 @@ run_one() { # fsi state rep -> prints "status|reason|latency" and checks
     else
         status="NO_RESULT"; reason=""; lat="-"
     fi
-    # the triple check for started commands
-    local triple="ok"
+    triple="ok"
     if [ "$status" = "started" ]; then
         sleep 2
-        msess=$(media_playing && echo playing || echo not_playing)
-        after_np=$(now_playing_relpath "$CPASS")
-        [ "$msess" = "playing" ] || triple="media-session-not-playing"
+        if ! media_playing; then triple="media-session-not-playing"; fi
+        after_np=$(now_playing_relpath)
         [ "$after_np" = "E2E Artist/First Album/01 - Alpha Tone.mp3" ] || triple="$triple now_playing=$after_np"
     else
         triple="n/a ($status)"
+        adb_e logcat -d -s MusicCommandHandler 2>/dev/null | tail -4 \
+            > "$E2E_OUT/logcat-$fsi-$state-$rep.txt"
     fi
-    echo "MATRIX|$fsi|$state|$rep|$status|$reason|$lat|$triple" | tee -a "$E2E_OUT/matrix.txt"
+    echo "MATRIX|$fsi|$state|$rep|$status|$reason|$lat|$triple|screen=$scr" | tee -a "$E2E_OUT/matrix.txt"
     cleanup_playback
 }
 
 : > "$E2E_OUT/matrix.txt"
+FAILED_PREPS=0
 for fsi in allow deny; do
     for state in warm bg killed asleep; do
         for rep in 1 2; do
-            run_one "$fsi" "$state" "$rep"
+            run_one "$fsi" "$state" "$rep" || FAILED_PREPS=$((FAILED_PREPS+1))
         done
     done
 done
 
-# --- assertions on the matrix -------------------------------------------
+# --- assertions: only the guaranteed invariants -------------------------
 FAILS=0
-while IFS='|' read -r _ fsi state rep status reason lat triple; do
-    # invariant 1: allowed FSI must start in every state
-    if [ "$fsi" = "allow" ] && [ "$status" != "started" ]; then
-        echo "ASSERT FAIL: allow/$state/$rep -> $status ($reason)"; FAILS=$((FAILS+1))
+while IFS='|' read -r _ fsi state rep status reason lat triple scr; do
+    [ "$status" = "PREP_FAILED" ] && continue   # counted separately
+    # invariant 1: asleep + FSI granted must start (the trampoline path)
+    if [ "$fsi" = "allow" ] && [ "$state" = "asleep" ] && [ "$status" != "started" ]; then
+        echo "ASSERT FAIL: allow/asleep/$rep -> $status ($reason)"; FAILS=$((FAILS+1))
     fi
     # invariant 2: warm always starts, permission or not
     if [ "$state" = "warm" ] && [ "$status" != "started" ]; then
@@ -209,9 +237,14 @@ while IFS='|' read -r _ fsi state rep status reason lat triple; do
     if [ "$status" = "started" ] && [ "$triple" != "ok" ]; then
         echo "ASSERT FAIL: $fsi/$state/$rep started but triple=$triple"; FAILS=$((FAILS+1))
     fi
+    # invariant 4: with FSI denied, non-warm states may fail but must REPORT
+    if [ "$fsi" = "deny" ] && [ "$state" != "warm" ] && [ "$status" = "NO_RESULT" ]; then
+        echo "ASSERT FAIL: deny/$state/$rep produced no result at all"; FAILS=$((FAILS+1))
+    fi
 done < "$E2E_OUT/matrix.txt"
 
 echo "---- matrix:"
 cat "$E2E_OUT/matrix.txt"
+[ "$FAILED_PREPS" -eq 0 ] || { echo "$FAILED_PREPS state-prep failure(s)"; exit 1; }
 [ "$FAILS" -eq 0 ] || { echo "$FAILS matrix assertion(s) failed"; exit 1; }
-echo "05-push-reliability OK"
+echo "06-push-reliability OK"

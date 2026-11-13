@@ -54,11 +54,26 @@ e2e_screenshot 00-start-folded
 e2e_grant_tree_via_picker "Tap to choose the music folder" "Music"
 e2e_screenshot 01-after-grant-folded
 
+# v2 notifications: an idle app holds NO notification (v1's playback
+# service left a plain ongoing one in the shade permanently).
+[ "$(e2e_notification_count "$PKG" "$E2E_OUT/notifications-idle.txt")" = "0" ] \
+    || { echo "FAIL: idle app holds a notification"; exit 1; }
+
 e2e_tap_text "Tracks"
 e2e_wait_text "Alpha Tone" 20
 e2e_assert_text "Beta Tone"
 e2e_assert_text "Gamma Tone"
 e2e_screenshot 02-tracks-folded
+
+# Insets audit: the add-to-playlist sheet (a bottom sheet; it must
+# never reach the status bar), folded here and unfolded below.
+e2e_tap_text "Track options"
+e2e_wait_text "Add to playlist" 15
+e2e_tap_text "Add to playlist"
+e2e_wait_text "New playlist" 15
+e2e_screenshot 09-add-to-playlist-sheet-folded
+adb_e shell input keyevent BACK
+sleep 1
 
 # v2 tab swiping: swipe left across the list moves Tracks -> Albums,
 # and the Albums page content proves the pager (and with it the
@@ -89,6 +104,13 @@ sleep 2
 e2e_tap_text "Tracks"
 e2e_wait_text "Alpha Tone" 20
 e2e_screenshot 07-tracks-unfolded
+e2e_tap_text "Track options"
+e2e_wait_text "Add to playlist" 15
+e2e_tap_text "Add to playlist"
+e2e_wait_text "New playlist" 15
+e2e_screenshot 10-add-to-playlist-sheet-unfolded
+adb_e shell input keyevent BACK
+sleep 1
 e2e_tap_text "Playlists"
 e2e_screenshot 08-playlists-unfolded
 

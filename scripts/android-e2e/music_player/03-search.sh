@@ -8,6 +8,8 @@
 
 PKG="com.connor.music_player"
 
+pause_nodes() { e2e_dump | grep -o 'content-desc="Pause"' | wc -l; }
+
 adb_e shell wm size reset >/dev/null 2>&1 || true
 adb_e shell wm density reset >/dev/null 2>&1 || true
 adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
@@ -36,5 +38,39 @@ e2e_screenshot 02-search-results
 e2e_tap_text "Gamma Tone"
 e2e_wait_text "Pause" 20
 e2e_screenshot 03-search-playing
+
+# Connor's exact reported path: from the search result's playback,
+# open the full player (its context label reads "Search results").
+# The mini player must not sit underneath it (exactly one Pause in
+# the dump), and the player's top bar must clear the status bar.
+e2e_tap_text "Up Next queue"
+e2e_wait_text "Up Next" 20
+e2e_tap_text "Back to player"
+e2e_wait_text "Search results" 20
+[ "$(pause_nodes)" = "1" ] || { echo "FAIL: mini player visible under the full player (search path)"; exit 1; }
+e2e_screenshot 04-player-from-search-folded
+e2e_tap_text "Close player"
+e2e_wait_text "Gamma Tone" 20
+
+# Unfolded pass: the search overlay and the full player again, for
+# the status-bar inset check in the wide posture.
+adb_e shell wm size 2076x2152 >/dev/null
+adb_e shell wm density 480 >/dev/null
+sleep 2
+adb_e shell input swipe 1038 700 1038 1900 1600 >/dev/null
+sleep 1
+e2e_wait_text "Search songs, albums, artists" 15
+e2e_screenshot 05-search-open-unfolded
+adb_e shell input keyevent BACK
+sleep 1
+e2e_tap_text "Up Next queue"
+e2e_wait_text "Up Next" 20
+e2e_tap_text "Back to player"
+e2e_wait_text "Search results" 20
+e2e_screenshot 06-player-from-search-unfolded
+e2e_tap_text "Close player"
+adb_e shell wm size reset >/dev/null 2>&1 || true
+adb_e shell wm density reset >/dev/null 2>&1 || true
+sleep 1
 
 echo "03-search OK"

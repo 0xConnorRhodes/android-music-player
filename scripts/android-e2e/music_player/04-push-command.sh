@@ -112,6 +112,12 @@ adb_e shell input keyevent 223 >/dev/null  # KEYCODE_SLEEP
 sleep 3
 adb_e shell dumpsys power | grep -q "mWakefulness=Asleep" \
     || { echo "device did not fall asleep"; exit 1; }
+# v2: command reception must not depend on any persistent service
+# or notification (the distributor wakes the app per push). Prove
+# the precondition: with the app fully idle, it holds no
+# notification at all at the moment the command is sent.
+[ "$(e2e_notification_count "$PKG" "$E2E_OUT/notifications-before-command.txt")" = "0" ] \
+    || { echo "FAIL: idle app holds a notification before the cold command"; exit 1; }
 adb_e logcat -c >/dev/null 2>&1 || true
 
 # --- the cold command ----------------------------------------------------
@@ -125,6 +131,13 @@ echo "result: $STATUS, backend-measured latency ${LATENCY} ms"
 [ "$STATUS" = "started" ] || { echo "command failed"; \
     adb_e logcat -d -s MusicCommandHandler MusicPush 2>/dev/null | tail -20; exit 1; }
 echo "$LATENCY" > "$E2E_OUT/latency_ms.txt"
+
+# Push-started playback carries the Media3 media notification too.
+sleep 2
+[ "$(e2e_notification_count "$PKG" "$E2E_OUT/notifications-after-command.txt")" -ge 1 ] \
+    || { echo "FAIL: no media notification for push-started playback"; exit 1; }
+grep -q "MediaStyle" "$E2E_OUT/notifications-after-command.txt" \
+    || { echo "FAIL: push-playback notification is not MediaStyle"; exit 1; }
 
 sleep 2
 adb_e logcat -d -s MusicCommandHandler 2>/dev/null | grep "path=" | tail -3 \

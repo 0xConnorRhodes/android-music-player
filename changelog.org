@@ -52,6 +52,37 @@ black on white: a vector foreground over a white background
 drawable, with the monochrome (themed icon) variant using the same
 foreground.
 
+Notifications, at Connor's report from his phone: v1's playback
+service hand-posted a plain ongoing "Music Player" notification
+from onStartCommand (it existed to satisfy the foreground-service
+start window on the push path). It suppressed Media3's notification
+manager, so no media-style notification ever appeared, and nothing
+ever tore the plain one down, so it sat in the shade permanently,
+playing or not. The hand-posted notification is removed. The
+service sets Media3's DefaultMediaNotification.Provider and
+MediaSessionService manages the notification end to end: a
+MediaStyle notification with play/pause and skip controls, artwork,
+and track title and artist while playback runs, and no notification
+at all once playback stops. Command reception never depended on it:
+the ntfy distributor wakes the app per push, the same as the
+Launcher app, which has no persistent notification either. The
+startForegroundService pre-start stays, as the audio-focus
+circle-breaker for push-woken playback; the started service now
+posts Media3's media notification instead of the plain one.
+
+Status bar insets, at Connor's report with a screenshot from
+search: the full player's top bar (the queue context label and its
+chevron, "Search results" in his shot) and the search overlay's
+search bar both drew under the status bar, overlapping the clock.
+The player panes now sit inside a statusBarsPadding container (the
+player Surface background still fills the whole window, so the
+dismiss drag looks unchanged), and the search overlay's column
+takes statusBarsPadding too. The audit of the rest: the main,
+detail, and settings screens inset through their Scaffold top app
+bars, and the add-to-playlist sheet is a bottom sheet that never
+reaches the status bar; both are screenshot-verified in the e2e
+pass, folded and unfolded.
+
 Tests: new Robolectric test pins the v1-to-v2 settings state (a
 legacy path pref alone means "no folder picked"). The e2e library
 scenario grants the fixture folder through the real system picker
@@ -60,7 +91,17 @@ between tabs both ways, and the playback scenario asserts from the
 UI dump that exactly one Pause control exists while the full player
 is up (no mini player underneath) and records the open/close drag
 transitions for the stray-frame check. A new 05-icon scenario
-screenshots the launcher in both postures.
+screenshots the launcher in both postures. The notification change
+is verified in the same pass: the library scenario asserts the app
+holds no notification while idle, the playback scenario drives the
+shade's media controls (pause from the notification pauses the app)
+and asserts the notification is gone after the queue is cleared,
+and the push scenario asserts no notification exists at the moment
+the cold command arrives and that a media notification is up once
+push-started playback runs. The search scenario now also opens the
+full player from a search result and repeats the one-Pause
+assertion on that path, with unfolded screenshots of the search
+overlay and the player for the insets check.
 
 * v1 - first release: library player with CouchDB playlists, pull-down search, ReplayGain, and the agent remote control
 <2026-11-12 Thu>

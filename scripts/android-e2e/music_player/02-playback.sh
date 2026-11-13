@@ -81,6 +81,43 @@ fi
 [ "$(pause_nodes)" = "1" ] || { echo "FAIL: mini player did not return after close"; exit 1; }
 e2e_screenshot 04-after-close-mini-back
 
+# --- v2 notifications -------------------------------------------------
+# While playing, the app's one notification is Media3's media
+# notification, and its shade controls drive the player.
+playing_count=$(e2e_notification_count "$PKG" "$E2E_OUT/notifications-playing.txt")
+[ "$playing_count" -ge 1 ] || { echo "FAIL: no notification while playing"; exit 1; }
+grep -q "MediaStyle" "$E2E_OUT/notifications-playing.txt" \
+    || { echo "FAIL: playing notification is not MediaStyle"; exit 1; }
+adb_e shell cmd statusbar expand-notifications >/dev/null
+e2e_wait_text "Alpha Tone" 15
+e2e_screenshot 06-shade-media-notification
+# The media notification's own Pause action pauses the app: the
+# notification's action flips to Play (asserted inside the shade,
+# where the app's own Play buttons are not in the dump).
+e2e_tap_text "Pause"
+e2e_wait_text "Play" 15
+e2e_screenshot 07-paused-from-notification
+# Resume from the notification too, then close the shade.
+e2e_tap_text "Play"
+e2e_wait_text "Pause" 15
+adb_e shell cmd statusbar collapse >/dev/null
+sleep 1
+
+# Stopping entirely (clear the queue from the player's queue page)
+# leaves no notification behind.
+e2e_tap_text "Up Next queue"
+e2e_wait_text "Up Next" 15
+e2e_tap_text "Clear"
+sleep 2
+e2e_tap_text "Close player"
+sleep 1
+[ "$(e2e_notification_count "$PKG" "$E2E_OUT/notifications-stopped.txt")" = "0" ] \
+    || { echo "FAIL: notification remains after playback stopped"; exit 1; }
+e2e_screenshot 08-after-stop-no-notification
+# Restore a playing state for the transition recording below.
+e2e_tap_text "Alpha Tone"
+e2e_wait_text "Pause" 20
+
 # Stray-frame pass: record a swipe-up expand from the mini bar and a
 # swipe-down collapse, for frame-by-frame review of the transition.
 adb_e shell "rm -f /sdcard/e2e-player-transition.mp4" >/dev/null 2>&1 || true

@@ -52,7 +52,7 @@ sleep 1
 adb_e logcat -c
 
 # exactly what the gadget intent command fires (component + action + typed extras)
-adb_e shell am start -n "$PKG/.remote.RemoteCommandActivity" \
+adb_e shell am start -n "$PKG/com.connor.music_player.remote.RemoteCommandActivity" \
     -a "com.connor.music_player.remote.COMMAND" \
     --es cmd '{"action":"play_track","relPath":"E2E Artist/First Album/01 - Alpha Tone.mp3"}' \
     --es command_id "$COMMAND_ID"
@@ -113,7 +113,7 @@ note "result doc confirmed started (receivedVia=muse_launcher)"
 # transport commands use the same path (constant payload, no CLI needed)
 adb_e shell am force-stop "$PKG"; sleep 1
 adb_e logcat -c
-adb_e shell am start -n "$PKG/.remote.RemoteCommandActivity" \
+adb_e shell am start -n "$PKG/com.connor.music_player.remote.RemoteCommandActivity" \
     -a "com.connor.music_player.remote.COMMAND" \
     --es cmd '{"action":"pause"}' \
     --es command_id "$COMMAND_ID-pause"

@@ -4,9 +4,7 @@
 
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SHORT_SERVICE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -41,16 +39,22 @@
             </intent-filter>
         </activity>
 
-        <!-- Translucent trampoline for remote play commands: only used
-             if a push-woken start of the playback service is refused
-             (see changelog v1 spike notes); finishes immediately after
-             handing the command to the executor. -->
+        <!-- Remote command front door (since v4): Muse Launcher fires
+             this translucent trampoline with the gadget `intent` command.
+             Running as an activity puts the app in the foreground, where
+             Android grants audio focus (the old push path's spike
+             finding); finishes immediately after handing the command to
+             the executor. -->
         <activity
-            android:name=".push.CommandTrampolineActivity"
-            android:exported="false"
+            android:name=".remote.RemoteCommandActivity"
+            android:exported="true"
             android:excludeFromRecents="true"
-            android:launchMode="singleInstance"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="com.connor.music_player.remote.COMMAND" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
 
         <service
             android:name=".player.PlaybackService"
@@ -61,25 +65,9 @@
             </intent-filter>
         </service>
 
-        <!-- UnifiedPush wake: the ntfy distributor delivers commands
-             while the app is backgrounded. No persistent notification.
-             -->
-        <service
-            android:name=".push.MusicPushService"
-            android:exported="false">
-            <intent-filter>
-                <action android:name="org.unifiedpush.android.connector.PUSH_EVENT" />
-            </intent-filter>
-        </service>
-
-        <!-- Transient foreground hold for the duration of one remote
-             command: keeps the process out of the cached-app freezer
-             until the result report has landed (see the class doc).
-             SHORT_SERVICE caps it at a few minutes by design. -->
-        <service
-            android:name=".push.CommandHoldService"
-            android:exported="false"
-            android:foregroundServiceType="shortService" />
+        <!-- Remote commands arrive as launcher-fired intents (see
+             .remote.RemoteCommandActivity); the app no longer registers
+             with any push distributor. -->
 
     </application>
 </manifest>

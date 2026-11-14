@@ -26,11 +26,6 @@ class CatalogSyncWorker(
 
     override suspend fun doWork(): Result {
         return try {
-            // Refresh the push registration while we have connectivity:
-            // the backend reads this as the device's heartbeat, so a row
-            // in daily use never looks stale (see PushStore / STALE_MS on
-            // the server).
-            com.connor.music_player.push.PushRegistrar.shipSavedEndpoint(applicationContext)
             App.get().rescanAndPublish()
             Result.success()
         } catch (t: Throwable) {

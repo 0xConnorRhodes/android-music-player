@@ -140,8 +140,9 @@ fun SettingsScreen(onBack: () -> Unit, onPickFolder: () -> Unit) {
             Spacer(Modifier.height(16.dp))
             SettingHeading("Remote control")
             SettingNote(
-                "This player takes signed playback commands from the agent " +
-                    "over UnifiedPush. Device: ${app.settings.deviceName}."
+                "the agent controls this player through Muse Launcher intents " +
+                    "(result docs land in the same CouchDB database). " +
+                    "Device: ${app.settings.deviceName}."
             )
 
             Spacer(Modifier.height(16.dp))

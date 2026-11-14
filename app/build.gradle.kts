@@ -46,28 +46,10 @@ android {
             "COUCH_PASSWORD",
             forgeSecret("couchPassword", """["couchdb"]["adminPassword"]""")
         )
-        // api.example.com: the /music command module (endpoint
-        // registration + signed-command result reports). MUSIC_PLAYER_TOKEN
-        // is the module's app token, checked as the x-music-token header.
-        buildConfigField(
-            "String",
-            "SERVER_API_BASE",
-            "\"https://api.example.com\""
-        )
-        buildConfigField(
-            "String",
-            "MUSIC_PLAYER_TOKEN",
-            forgeSecret("musicPlayerToken", """["music_player"]["appToken"]""")
-        )
-        // Public half of the command-signing keypair (generated
-        // 2026-11-12). The private key lives only in sops
-        // (music_player/signingKey in secrets.yaml) and is held by
-        // the API backend; the app verifies with this constant.
-        buildConfigField(
-            "String",
-            "COMMAND_PUBLIC_KEY_B64",
-            "\"cJWi9knC9nCSTpNjjw+m21mauNNOw74bhRBQV+pF6H8=\""
-        )
+        // Remote commands arrive as Muse Launcher intent firings into
+        // .remote.RemoteCommandActivity (v4). The old /music command
+        // backend (SERVER_API_BASE + its x-music-token) and the Ed25519
+        // command-signing public key went with the UnifiedPush path.
         // Content hash of the app source, passed by scripts/android-release
         // as -Papp.sourceHash. Baked into the APK so the release script can
         // verify the built APK matches the source it was invoked against.
@@ -139,11 +121,9 @@ dependencies {
     implementation("net.jthink:jaudiotagger:3.0.1")
 
     // SAF folder access: the library lives behind a user-picked document
-    // tree (ACTION_OPEN_DOCUMENT_TREE), like the audiobook player.
+    // tree (ACTION_OPEN_DOCUMENT_TREE), with a persisted read grant - the
+    // audiobook player pattern.
     implementation("androidx.documentfile:documentfile:1.0.1")
-
-    // UnifiedPush connector: receives the agent's playback commands.
-    implementation("org.unifiedpush.android:connector:3.0.10")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")

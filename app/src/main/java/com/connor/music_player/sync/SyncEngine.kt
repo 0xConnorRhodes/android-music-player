@@ -171,6 +171,16 @@ class SyncEngine(
         }
     }
 
+    // --- Command results ---
+
+    /** One-way publish of a remote-command result doc (the agent polls these
+     *  to learn whether a playback command ran). Best-effort like the rest
+     *  of this engine; the caller queues the doc verbatim when this fails. */
+    suspend fun putResultDoc(doc: JSONObject): Boolean = withContext(Dispatchers.IO) {
+        if (!online()) return@withContext false
+        runCatching { api.putDoc(doc) }.getOrDefault(false)
+    }
+
     companion object {
         fun trackDocId(relPath: String): String = "track:" + Uri.encode(relPath)
     }

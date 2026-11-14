@@ -1,13 +1,11 @@
 package com.connor.music_player
 
 import android.Manifest
-import android.app.NotificationManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -68,7 +66,6 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
-import com.connor.music_player.push.PushRegistrar
 import com.connor.music_player.ui.AlbumDetailScreen
 import com.connor.music_player.ui.AlbumsTab
 import com.connor.music_player.ui.ArtistDetailScreen
@@ -87,8 +84,6 @@ import com.connor.music_player.ui.pullToSearch
 import com.connor.music_player.ui.rememberPullToSearchState
 import com.connor.music_player.ui.theme.MusicPlayerTheme
 import com.connor.music_player.ui.titlePullToSearch
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -99,10 +94,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         requestNotificationPermissionIfNeeded()
-        // UnifiedPush: register with the distributor and re-ship the
-        // saved endpoint (Launcher/Reminders pattern, every app open).
-        PushRegistrar.register(this)
-        CoroutineScope(Dispatchers.IO).launch { PushRegistrar.shipSavedEndpoint(this@MainActivity) }
         setContent {
             MusicPlayerTheme {
                 AppNav()
@@ -358,17 +349,11 @@ private fun MainScreen(
     val folderGrantOk = rootUri != null && context.contentResolver.persistedUriPermissions.any {
         it.uri.toString() == rootUri && it.isReadPermission
     }
-    // Remote play commands reach this app through a push; when a cold
-    // background start cannot begin playback directly, the fallback
-    // launches a full-screen-intent notification that carries the app
-    // to the foreground. Without the system's full-screen-intent
-    // permission that fallback degrades to a heads-up notification
-    // nobody taps, and remote plays from a dead-cold phone fail. The
-    // permission is a one-time user grant, so surface its absence.
-    val fullScreenIntentOk = remember {
-        Build.VERSION.SDK_INT < 34 ||
-            context.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
-    }
+    // Remote commands now arrive as launcher-fired intents into
+    // .remote.RemoteCommandActivity, which runs in the foreground; the
+    // app itself never needs the system full-screen-intent permission
+    // (that requirement moved to Muse Launcher, which posts the
+    // fallback notification).
     Scaffold(
         topBar = {
             TopAppBar(
@@ -411,22 +396,6 @@ private fun MainScreen(
                         } else {
                             "Access to the music folder was lost. Tap to choose it again."
                         },
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                }
-            }
-            if (!fullScreenIntentOk) {
-                Surface(
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    modifier = Modifier.fillMaxWidth().clickable {
-                        context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                        })
-                    }
-                ) {
-                    Text(
-                        "Remote play needs the full-screen notification permission. Tap to open settings.",
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                         style = MaterialTheme.typography.bodyMedium
                     )

@@ -2,7 +2,6 @@ package com.connor.music_player.player
 
 import android.content.Context
 import android.content.Intent
-import com.connor.music_player.push.CommandHoldService
 import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -36,9 +35,10 @@ private class MusicRenderersFactory(context: Context) : DefaultRenderersFactory(
  * Media3 playback service. Deliberately thin: the player and session are
  * created here, all state and policy live in PlayerConnection and the
  * stores. Started on demand by MediaController connections - including
- * from the UnifiedPush command path in a process that was woken by a
- * push (see push/MusicPushService and the v1 spike notes in the
- * changelog).
+ * from the remote command path: the launcher-fired command activity
+ * runs in the foreground (where audio focus is granted and plain
+ * startService is allowed; see remote/RemoteCommandActivity and the
+ * v1 spike notes in the changelog).
  *
  * The notification is Media3's own media notification (MediaStyle,
  * transport controls, artwork), provided by
@@ -126,14 +126,13 @@ class PlaybackService : MediaSessionService() {
          * back to the trampoline.
          */
         fun startForCommand(context: Context): Boolean = runCatching {
-            if (CommandHoldService.holding) {
-                context.startService(Intent(context, PlaybackService::class.java))
-            } else {
-                // Hold refused (rare): fall back to the v1 pre-start.
-                ContextCompat.startForegroundService(
-                    context, Intent(context, PlaybackService::class.java)
-                )
-            }
+            // The remote command activity runs in the foreground, so a
+            // plain start is allowed; startForegroundService stays as the
+            // fallback for any caller that is not (e.g. a MediaController
+            // client connecting from the background).
+            ContextCompat.startForegroundService(
+                context, Intent(context, PlaybackService::class.java)
+            )
             true
         }.getOrDefault(false)
     }

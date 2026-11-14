@@ -27,6 +27,7 @@ COUCH="https://db.example.com/infra-music_player"
 COUCH_PASS_FILE="${MUSIC_E2E_COUCH_PASS_FILE:-/tmp/music-e2e-couch-pass}"
 [ -f "$COUCH_PASS_FILE" ] || { echo "missing couch pass file $COUCH_PASS_FILE"; exit 1; }
 COMMAND_ID="e2e-launcher-$(date +%s)"
+note() { echo "scenario: $*" >&2; }
 
 adb_e shell wm size reset >/dev/null 2>&1 || true
 adb_e shell wm density reset >/dev/null 2>&1 || true
@@ -51,11 +52,14 @@ adb_e shell am force-stop "$PKG"
 sleep 1
 adb_e logcat -c
 
-# exactly what the gadget intent command fires (component + action + typed extras)
-adb_e shell am start -n "$PKG/com.connor.music_player.remote.RemoteCommandActivity" \
-    -a "com.connor.music_player.remote.COMMAND" \
-    --es cmd '{"action":"play_track","relPath":"E2E Artist/First Album/01 - Alpha Tone.mp3"}' \
-    --es command_id "$COMMAND_ID"
+# Exactly what the gadget intent command fires (component + action + typed
+# extras). One device-side command string, payload single-quoted: adb shell
+# re-quotes args, and bare double quotes would split the JSON on its spaces
+# (am would then read fragments as the data URI).
+adb_e shell "am start -n $PKG/com.connor.music_player.remote.RemoteCommandActivity \
+    -a com.connor.music_player.remote.COMMAND \
+    --es cmd '{\"action\":\"play_track\",\"relPath\":\"E2E Artist/First Album/01 - Alpha Tone.mp3\"}' \
+    --es command_id $COMMAND_ID"
 
 # the command activity executes in-process: wait for the handler's own line
 i=0
@@ -66,9 +70,13 @@ until adb_e logcat -d -s RemoteCommand:* 2>/dev/null | grep -q "status=started";
 done
 note "cold intent -> playback started ($((i))s)"
 
-# media session is live
-adb_e shell dumpsys media_session | grep -q "state=PlaybackState.*state=3" \
-    || { echo "scenario: no active playback in media_session" >&2; exit 1; }
+# media session is live and playing: the app's own session, in dumpsys wording
+session_state() { # prints the PlaybackState of the music_player session
+    adb_e shell dumpsys media_session 2>/dev/null \
+        | grep -A12 "package=$PKG" | grep -o "state=PlaybackState {state=[A-Z]*" | head -1
+}
+[ "$(session_state)" = "state=PlaybackState {state=PLAYING" ] \
+    || { echo "scenario: no PLAYING session for $PKG ($(session_state))" >&2; exit 1; }
 
 # --- the UI reflects it ------------------------------------------------------
 e2e_launch "$PKG/.MainActivity"
@@ -113,17 +121,17 @@ note "result doc confirmed started (receivedVia=muse_launcher)"
 # transport commands use the same path (constant payload, no CLI needed)
 adb_e shell am force-stop "$PKG"; sleep 1
 adb_e logcat -c
-adb_e shell am start -n "$PKG/com.connor.music_player.remote.RemoteCommandActivity" \
-    -a "com.connor.music_player.remote.COMMAND" \
-    --es cmd '{"action":"pause"}' \
-    --es command_id "$COMMAND_ID-pause"
+adb_e shell "am start -n $PKG/com.connor.music_player.remote.RemoteCommandActivity \
+    -a com.connor.music_player.remote.COMMAND \
+    --es cmd '{\"action\":\"pause\"}' \
+    --es command_id $COMMAND_ID-pause"
 i=0
 until adb_e logcat -d -s RemoteCommand:* 2>/dev/null | grep -q "status=started"; do
     [ "$i" -lt 30 ] || { echo "scenario: pause command never reported started" >&2; exit 1; }
     sleep 1; i=$((i + 1))
 done
-adb_e shell dumpsys media_session | grep -q "state=PlaybackState.*state=2" \
-    || { echo "scenario: pause did not stop playback" >&2; exit 1; }
+[ "$(session_state)" = "state=PlaybackState {state=PAUSED" ] \
+    || { echo "scenario: pause did not leave PAUSED ($(session_state))" >&2; exit 1; }
 note "cold pause intent -> playback paused"
 
 # --- cleanup: remove the e2e result docs from prod couch ----------------------

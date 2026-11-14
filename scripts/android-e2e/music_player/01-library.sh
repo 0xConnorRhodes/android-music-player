@@ -39,6 +39,13 @@ seed "E2E Artist/First Album/01 - Alpha Tone.mp3" "Alpha Tone" "E2E Artist" "Fir
 seed "E2E Artist/First Album/02 - Beta Tone.mp3" "Beta Tone" "E2E Artist" "First Album" 2 550
 seed "Other Artist/Second Album/01 - Gamma Tone.mp3" "Gamma Tone" "Other Artist" "Second Album" 1 660
 
+# Hermetic start: a persistent AVD carries a dirty shade (a paused media
+# session's notification, or a stale command-failure notification from an
+# earlier run) and the idle-notification assertion below counts the
+# package's records. pm clear cancels them and the picker re-grants below.
+adb_e shell pm clear "$PKG" >/dev/null
+adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
+
 e2e_launch "$PKG/.MainActivity"
 # Playlists is the start tab; the five migrated playlists only exist on
 # the real backend, so here assert the tab chrome and the New button.

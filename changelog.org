@@ -1,3 +1,39 @@
+* v4: remote commands arrive as Muse Launcher intents; the push path is gone
+<2026-11-14 Sat>
+
+the agent's playback commands no longer come in as signed UnifiedPush
+pushes - they are Muse Launcher `intent` firings into a new exported
+translucent activity (`.remote.RemoteCommandActivity`, action
+=com.connor.music_player.remote.COMMAND=, extras: =cmd= - the same JSON
+vocabulary CommandExecutor already ran - plus =command_id=). Being an
+activity puts the app in the foreground where audio focus is granted,
+which is the property the whole v1–v3 push apparatus was chasing; the
+old signed-verification flow (Ed25519, expiry, replay guard), the ntfy
+distributor registration, the SHORT_SERVICE hold, the FSI trampoline +
+relay, and the /music registration/report client are all deleted
+together with the backend module (archived on mainframe). The app
+carries no API token anymore - only the CouchDB credentials for the
+catalog/playlist/now-playing sync it always did.
+
+Results still get back to the agent: after executing, the app writes a
+result document to infra-music_player (id =command:<command_id>={status:
+started|failed, reason, device, receivedVia: muse_launcher}); the phone
+offline queues it verbatim and flushes on the next open or command, so a
+late result can still land. A failed command also posts a notification
+with the raw reason (Connor's no-sanitized-errors rule). USE_FULL_SCREEN_
+INTENT left the app - the full-screen fallback now belongs to Muse
+Launcher, which posts it under its own grant, so the v3 FSI-permission
+banner is gone too. Transport controls stay reachable through the
+exported Media3 session exactly as before.
+
+the agent's CLI now prints the exact intent payload (name resolution and
+the ambiguity rule unchanged) and polls the result doc instead of the
+push record. E2E: 07-launcher-command.sh fires the launcher-built spec
+cold (process stopped), requires PLAYING in the app's own media session,
+the started result doc, and a cold pause to PAUSED, with folded and
+unfolded screenshots; the old live-backend scenarios (04, 06) are
+archived with the backend.
+
 * v3: remote commands survive stale device rows, refusals report back, and the cold path stops dying to the FGS ANR
 <2026-11-12 Thu>
 

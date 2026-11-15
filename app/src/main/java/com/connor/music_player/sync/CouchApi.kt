@@ -19,12 +19,17 @@ import java.util.concurrent.TimeUnit
  * writes through _bulk_docs.
  */
 class CouchApi(
+    private val dbName: String = DB_NAME,
+    baseUrl: String? = null,
     private val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .build()
 ) {
-    private val base = BuildConfig.COUCH_URL.trimEnd('/') + "/" + DB_NAME
+    // The base-url override exists for unit tests (a closed local port
+    // stands in for an unreachable CouchDB); production always passes
+    // the default and lands on BuildConfig.COUCH_URL.
+    private val base = (baseUrl ?: BuildConfig.COUCH_URL).trimEnd('/') + "/" + dbName
     private val auth = Credentials.basic(BuildConfig.COUCH_USER, BuildConfig.COUCH_PASSWORD)
     private val jsonType = "application/json; charset=utf-8".toMediaType()
 

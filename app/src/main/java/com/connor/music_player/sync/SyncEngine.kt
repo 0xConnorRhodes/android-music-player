@@ -38,28 +38,34 @@ class SyncEngine(
     // --- Playlists ---
 
     suspend fun syncPlaylists() = withContext(Dispatchers.IO) {
-        if (!online()) return@withContext
-        runCatching {
-            val remote = api.getByPrefix("playlist:").map { docToPlaylist(it) }
-            val remoteById = remote.associateBy { it.id }
-            // Pull: remote wins where its updatedAt is newer than local.
-            for (r in remote) {
-                val local = playlists.byId(r.id)
-                if (local == null || r.updatedAt > local.updatedAt) {
-                    playlists.applyRemote(r)
+        try {
+            if (!online()) return@withContext
+            runCatching {
+                val remote = api.getByPrefix("playlist:").map { docToPlaylist(it) }
+                val remoteById = remote.associateBy { it.id }
+                // Pull: remote wins where its updatedAt is newer than local.
+                for (r in remote) {
+                    val local = playlists.byId(r.id)
+                    if (local == null || r.updatedAt > local.updatedAt) {
+                        playlists.applyRemote(r)
+                    }
                 }
-            }
-            // Push: local wins where it is newer (or unknown remotely).
-            for (local in playlists.dirtyPlaylists()) {
-                val r = remoteById[local.id]
-                if (r == null || local.updatedAt >= r.updatedAt) {
-                    if (api.putDoc(playlistToDoc(local))) {
+                // Push: local wins where it is newer (or unknown remotely).
+                for (local in playlists.dirtyPlaylists()) {
+                    val r = remoteById[local.id]
+                    if (r == null || local.updatedAt >= r.updatedAt) {
+                        if (api.putDoc(playlistToDoc(local))) {
+                            playlists.markClean(local.id)
+                        }
+                    } else {
                         playlists.markClean(local.id)
                     }
-                } else {
-                    playlists.markClean(local.id)
                 }
             }
+        } finally {
+            // The first attempt completing - whatever it returned - is
+            // the "first real load" the UI's empty state waits for.
+            playlists.markLoaded()
         }
     }
 

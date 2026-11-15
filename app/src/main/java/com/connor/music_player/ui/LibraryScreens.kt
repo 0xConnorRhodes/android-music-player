@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -247,17 +248,26 @@ fun PlaylistsTab(
 ) {
     val app = App.get()
     val playlists by app.playlists.playlists.collectAsState()
+    val loaded by app.playlists.loaded.collectAsState()
     var creating by remember { mutableStateOf(false) }
     val live = playlists.filter { !it.deleted }
 
     Box(modifier.fillMaxSize()) {
-        if (live.isEmpty()) {
-            EmptyNote("No playlists yet. Create one, or add a track to a new playlist from its menu.")
-        } else {
-            LazyColumn(Modifier.fillMaxSize().pullToSearch(pullState)) {
-                items(live, key = { it.id }) { playlist ->
-                    PlaylistRow(playlist, onOpen = { onOpenPlaylist(playlist) })
+        when {
+            live.isNotEmpty() -> {
+                LazyColumn(Modifier.fillMaxSize().pullToSearch(pullState)) {
+                    items(live, key = { it.id }) { playlist ->
+                        PlaylistRow(playlist, onOpen = { onOpenPlaylist(playlist) })
+                    }
                 }
+            }
+            // Only a COMPLETED first load may show the empty state: before
+            // that an empty list means the snapshot or the sync may still
+            // deliver playlists (cold start), and saying "No playlists
+            // yet" would flash a lie for the roundtrip's duration.
+            loaded -> EmptyNote("No playlists yet. Create one, or add a track to a new playlist from its menu.")
+            else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
             }
         }
         FloatingActionButton(

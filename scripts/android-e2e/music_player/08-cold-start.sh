@@ -1,0 +1,190 @@
+#!/usr/bin/env bash
+# Music Player playlist cold start (v5): the Playlists tab must show the
+# last-known playlists IMMEDIATELY on a process restart - force-stop,
+# relaunch - with no "No playlists yet" flash while the store loads, and
+# the CouchDB reconcile runs in the background afterwards, updating the
+# list when it returns.
+#
+# Legs:
+#   1. First run (fresh data): the empty state may only appear AFTER the
+#      first real load completes; before that the tab shows a loading
+#      spinner (a genuinely empty first-ever library legitimately ends
+#      on the empty note once the first sync attempt settles).
+#   2. Create a local playlist, force-stop, relaunch OFFLINE with a
+#      screenrecord running: the cached playlist is on screen in the
+#      first dump (proven local - sync cannot run), and the empty-state
+#      text never appears in any dump during the critical window.
+#   3. Back online, cold relaunch: the cached playlist is still instant;
+#      the background reconcile pulls a playlist seeded in CouchDB while
+#      the app was stopped and the list updates when it returns.
+#   4. The snapshot fallback (the reported bug's exact condition): with
+#      the app stopped, files/playlists.json is removed (as a lost or
+#      truncated primary file would be); the relaunch still renders
+#      every playlist instantly from files/playlists-snapshot.json.
+#
+# Sync isolation (the notes e2e_no_sync pattern): a debug build reads
+# files/e2e_couch_db and targets that database instead of production,
+# so the playlists this scenario creates and pushes can NEVER reach
+# Connor's real infra-music_player data on the phone. The scratch
+# database (infra-music_player_e2e) is created here and deleted at the
+# end; 01-03 keep their default behavior and 07 needs production for
+# the launcher result docs.
+#
+# Needs, on the ThinkPad host:
+#   MUSIC_E2E_COUCH_PASS_FILE   file with the CouchDB admin password
+. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
+
+PKG="com.connor.music_player"
+COUCH="https://db.example.com/infra-music_player_e2e"
+COUCH_PASS_FILE="${MUSIC_E2E_COUCH_PASS_FILE:-/tmp/music-e2e-couch-pass}"
+[ -f "$COUCH_PASS_FILE" ] || { echo "missing couch pass file $COUCH_PASS_FILE"; exit 1; }
+TS=$(date +%s)
+CLOUD_ID="playlist:e2e-cloud-$TS"
+
+adb_e shell wm size reset >/dev/null 2>&1 || true
+adb_e shell wm density reset >/dev/null 2>&1 || true
+adb_e shell svc wifi enable >/dev/null 2>&1 || true
+adb_e shell svc data enable >/dev/null 2>&1 || true
+
+seed() { # RELPATH TITLE ARTIST ALBUM TRACKNO FREQ
+    if adb_e shell "test -f '/sdcard/Music/$1'"; then return 0; fi
+    local tmp="/tmp/e2e-music-coldstart-$5.mp3"
+    ffmpeg -v error -y -f lavfi -i "sine=frequency=${6}:duration=30" \
+        -metadata title="$2" -metadata artist="$3" \
+        -metadata album="$4" -metadata album_artist="$3" \
+        -metadata track="$5" -id3v2_version 3 "$tmp"
+    adb_e shell "mkdir -p '/sdcard/Music/$(dirname "$1")'" >/dev/null
+    adb_e push "$tmp" "/sdcard/Music/$1" >/dev/null
+}
+seed "E2E Artist/First Album/01 - Alpha Tone.mp3" "Alpha Tone" "E2E Artist" "First Album" 1 440
+seed "E2E Artist/First Album/02 - Beta Tone.mp3" "Beta Tone" "E2E Artist" "First Album" 2 550
+seed "Other Artist/Second Album/01 - Gamma Tone.mp3" "Gamma Tone" "Other Artist" "Second Album" 1 660
+
+# --- scratch database + sync-override marker, BEFORE the first launch ------
+code=$(curl -s -o /dev/null -w '%{http_code}' -u "connor:$(cat "$COUCH_PASS_FILE")" -X PUT "$COUCH")
+[ "$code" = "201" ] || [ "$code" = "412" ] || { echo "scenario: cannot create scratch DB ($code)"; exit 1; }
+
+# Hermetic start: pm clear wipes app data AND the SAF grant AND the
+# marker, so the grant and the marker both happen below, in order.
+adb_e shell pm clear "$PKG" >/dev/null
+adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
+adb_e shell "run-as $PKG sh -c 'echo infra-music_player_e2e > files/e2e_couch_db'"
+
+# --- leg 1: first run - empty state only after the first load --------------
+e2e_launch "$PKG/.MainActivity"
+e2e_wait_text "Playlists" 30
+e2e_grant_tree_via_picker "Tap to choose the music folder" "Music"
+# The first sync attempt (empty scratch DB) settles the loaded gate; the
+# empty note appearing at all proves the gate opened and the app is
+# talking to the scratch database.
+e2e_wait_text "No playlists yet" 40
+e2e_screenshot 00-first-run-loaded-empty
+
+# --- leg 2 setup: a local playlist with one track ---------------------------
+e2e_tap_desc "New playlist"
+e2e_wait_text "Playlist name" 15
+e2e_tap_text "Playlist name"
+adb_e shell input text 'Cold%sStart%sMix' >/dev/null; sleep 1
+e2e_tap_text "Save"
+# create() navigates into the playlist detail
+e2e_wait_text "Add tracks" 20
+e2e_tap_desc "Add tracks"
+e2e_wait_text "Alpha Tone" 20   # the search overlay lists the scanned seeds
+e2e_tap_text "Alpha Tone"
+sleep 1
+adb_e shell input keyevent BACK
+sleep 1
+e2e_wait_text "Cold Start Mix" 15
+e2e_assert_text "1 tracks"
+e2e_screenshot 01-local-playlist-created
+
+# --- leg 2: offline cold start - cached list instant, no empty flash -------
+no_flash_dumps() { # SAMPLES - the empty-state text must never be on screen
+    local i
+    for i in $(seq "${1:-6}"); do
+        if e2e_text_on_screen "No playlists yet"; then
+            echo "e2e: FAIL - 'No playlists yet' visible during cold start (dump $i)" >&2
+            return 1
+        fi
+        sleep 0.8
+    done
+}
+
+adb_e shell am force-stop "$PKG"; sleep 1
+adb_e shell svc wifi disable; adb_e shell svc data disable; sleep 1
+adb_e shell "screenrecord --time-limit 10 /data/local/tmp/coldstart-offline.mp4" &
+SR=$!
+sleep 0.5
+adb_e shell am start -n "$PKG/.MainActivity" >/dev/null
+e2e_assert_text "Cold Start Mix"   # first dump, ~1s after launch: proven local (offline)
+no_flash_dumps 5 || exit 1
+wait $SR
+adb_e pull /data/local/tmp/coldstart-offline.mp4 "$E2E_OUT/coldstart-offline.mp4" >/dev/null
+e2e_screenshot 02-cold-start-instant-offline
+# interactive right away: open the cached playlist's detail
+e2e_tap_text "Cold Start Mix"
+e2e_wait_text "Add tracks" 15
+e2e_screenshot 03-cold-start-interactive-detail
+adb_e shell input keyevent BACK; sleep 1
+
+# --- leg 3: online cold start - cached instant, background refresh lands ---
+adb_e shell am force-stop "$PKG"; sleep 1
+adb_e shell svc wifi enable; adb_e shell svc data enable; sleep 2
+# Seed the remote-only playlist while the app is STOPPED.
+curl -s -u "connor:$(cat "$COUCH_PASS_FILE")" -X PUT "$COUCH/$(python3 -c 'import urllib.parse,sys; print(urllib.parse.quote(sys.argv[1], safe=""))' "$CLOUD_ID")" \
+    -H 'Content-Type: application/json' \
+    -d "{\"_id\":\"$CLOUD_ID\",\"type\":\"playlist\",\"name\":\"Cloud Arrives\",\"trackIds\":[],\"updatedAt\":\"2026-01-01T00:00:00Z\",\"deleted\":false,\"device\":\"e2e\"}" >/dev/null
+adb_e shell "screenrecord --time-limit 15 /data/local/tmp/coldstart-refresh.mp4" &
+SR=$!
+sleep 0.5
+adb_e shell am start -n "$PKG/.MainActivity" >/dev/null
+e2e_assert_text "Cold Start Mix"   # cached content again instant
+no_flash_dumps 5 || exit 1
+# The background reconcile updates the list when it returns.
+i=0
+until e2e_text_on_screen "Cloud Arrives"; do
+    [ "$i" -lt 30 ] || { echo "scenario: background playlist refresh never landed" >&2; exit 1; }
+    sleep 1; i=$((i + 1))
+done
+echo "scenario: background refresh landed after ${i}s"
+wait $SR
+adb_e pull /data/local/tmp/coldstart-refresh.mp4 "$E2E_OUT/coldstart-refresh.mp4" >/dev/null
+e2e_screenshot 04-background-refresh-landed
+
+# --- unfolded posture: same instant cold start, near-square window ---------
+adb_e shell am force-stop "$PKG"; sleep 1
+adb_e shell wm size 2076x2152 >/dev/null
+adb_e shell wm density 480 >/dev/null
+sleep 2
+adb_e shell am start -n "$PKG/.MainActivity" >/dev/null
+e2e_wait_text "Playlists" 30
+e2e_assert_text "Cold Start Mix"
+e2e_assert_text "Cloud Arrives"
+e2e_assert_text "No playlists yet" && { echo "e2e: FAIL - empty state on populated tab" >&2; exit 1; } || true
+e2e_screenshot 05-cold-start-unfolded
+adb_e shell wm size reset >/dev/null
+adb_e shell wm density reset >/dev/null
+sleep 2
+
+# --- leg 4: snapshot fallback - the primary file lost under the app --------
+adb_e shell am force-stop "$PKG"; sleep 1
+adb_e shell "run-as $PKG rm files/playlists.json"
+adb_e shell "screenrecord --time-limit 10 /data/local/tmp/coldstart-snapshot.mp4" &
+SR=$!
+sleep 0.5
+adb_e shell am start -n "$PKG/.MainActivity" >/dev/null
+e2e_assert_text "Cold Start Mix"
+e2e_assert_text "Cloud Arrives"
+no_flash_dumps 5 || exit 1
+wait $SR
+adb_e pull /data/local/tmp/coldstart-snapshot.mp4 "$E2E_OUT/coldstart-snapshot.mp4" >/dev/null
+e2e_screenshot 06-snapshot-fallback-recovered
+
+# --- cleanup: scratch DB gone, marker gone ----------------------------------
+# A database root has no _rev; DELETE is unconditional.
+delcode=$(curl -s -o /dev/null -w '%{http_code}' -u "connor:$(cat "$COUCH_PASS_FILE")" -X DELETE "$COUCH")
+[ "$delcode" = "200" ] || [ "$delcode" = "404" ] || echo "scenario: scratch DB delete returned $delcode (harmless, but tidy up)"
+adb_e shell "run-as $PKG rm -f files/e2e_couch_db" 2>/dev/null || true
+adb_e shell am force-stop "$PKG" >/dev/null 2>&1 || true
+
+echo "08-cold-start OK"

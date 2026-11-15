@@ -58,7 +58,7 @@ class App : Application() {
         )
         player.connect()
         sync = SyncEngine(
-            api = CouchApi(),
+            api = CouchApi(dbName = e2eCouchDbName(this)),
             library = library,
             playlists = playlists,
             queue = queue,
@@ -68,8 +68,14 @@ class App : Application() {
         )
 
         applicationScope.launch {
-            rescanAndPublish()
+            // The playlist reconcile first: it is one CouchDB roundtrip,
+            // while rescanAndPublish walks the whole folder tree before
+            // it gets to its own sync - waiting for it held the
+            // playlists back behind the entire scan (the cold-start
+            // pop-in). The scan then continues in the background and
+            // reconciles the catalog when it finishes.
             sync.syncPlaylists()
+            rescanAndPublish()
         }
         applicationScope.launch {
             com.connor.music_player.remote.RemoteResults.flushPending(this@App)
@@ -118,6 +124,21 @@ class App : Application() {
         val cm = getSystemService(ConnectivityManager::class.java) ?: return false
         val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
         return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
+
+    /**
+     * E2E-only CouchDB override (the notes app's e2e_no_sync pattern):
+     * a debug build reads files/e2e_couch_db and targets that database
+     * instead of production, so a scenario that creates playlists can
+     * never write into Connor's real data. Release builds ignore the
+     * marker file entirely.
+     */
+    private fun e2eCouchDbName(context: android.content.Context): String {
+        if (!BuildConfig.DEBUG) return CouchApi.DB_NAME
+        return runCatching {
+            java.io.File(context.filesDir, "e2e_couch_db")
+                .takeIf { it.isFile }?.readText()?.trim()?.takeIf { it.isNotEmpty() }
+        }.getOrNull() ?: CouchApi.DB_NAME
     }
 
     companion object {

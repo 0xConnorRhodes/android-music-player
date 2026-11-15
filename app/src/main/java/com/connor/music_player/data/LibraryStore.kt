@@ -288,7 +288,14 @@ class LibraryStore(private val context: Context) {
         try {
             val arr = JSONArray()
             tracks.forEach { arr.put(it.toJson()) }
-            indexFile.writeText(arr.toString())
+            // Write-then-rename: a killed process must not truncate the
+            // index (the playlist store's cold-start bug, same class).
+            val tmp = File(context.filesDir, "library-index.json.tmp")
+            tmp.writeText(arr.toString())
+            if (!tmp.renameTo(indexFile)) {
+                indexFile.delete()
+                tmp.renameTo(indexFile)
+            }
         } catch (_: Exception) {
         }
     }

@@ -13,15 +13,46 @@ import java.util.UUID
  * CouchDB documents in infra-music_player are the mirror the sync engine
  * reconciles against (last-writer-wins by updatedAt). Every mutation
  * bumps updatedAt and marks the playlist dirty for the next push.
+ *
+ * Persistence is redundant so a cold start never shows an empty tab
+ * after a run that had playlists: writes go through write-then-rename
+ * (a process kill mid-persist can no longer truncate the store), and a
+ * second file, the snapshot, is kept alongside the primary - load()
+ * falls back to it when the primary file is missing or corrupt.
  */
 class PlaylistStore(context: Context) {
     private val file = File(context.filesDir, "playlists.json")
+    private val snapshotFile = File(context.filesDir, "playlists-snapshot.json")
+
+    private val _loaded = MutableStateFlow(false)
+
+    /** Ids with local changes not yet pushed. Declared before _playlists:
+     *  load() (its initializer) marks everything on disk dirty, so the
+     *  set must exist by then. */
+    private val dirty = mutableSetOf<String>()
+
+    /** Serializes the two-file persist: mutations arrive from the main
+     *  thread (UI) and Dispatchers.IO (remote apply) concurrently, and
+     *  both writes share one temp path per target. */
+    private val persistLock = Any()
 
     private val _playlists = MutableStateFlow(load())
     val playlists: StateFlow<List<Playlist>> = _playlists
 
-    /** Ids with local changes not yet pushed. */
-    private val dirty = mutableSetOf<String>()
+    /**
+     * True once the first real load has completed: the disk state is
+     * applied (in the constructor) and the first sync attempt has run
+     * (SyncEngine calls [markLoaded] on every exit path). The UI may
+     * only show its empty state after this flips - before that an empty
+     * list means "not loaded yet", not "no playlists" (the cold-start
+     * empty-flash bug).
+     */
+    val loaded: StateFlow<Boolean> = _loaded
+
+    /** Called by the sync engine when its first attempt has finished. */
+    fun markLoaded() {
+        _loaded.value = true
+    }
 
     fun live(): List<Playlist> = _playlists.value.filter { !it.deleted }
 
@@ -95,25 +126,51 @@ class PlaylistStore(context: Context) {
     }
 
     private fun load(): List<Playlist> {
+        // Primary file first; the snapshot (the same data, at worst one
+        // write behind) covers it when the primary was lost or corrupted.
+        loadFile(file)?.let { return loadedFromDisk(it) }
+        loadFile(snapshotFile)?.let { return loadedFromDisk(it) }
+        return emptyList()
+    }
+
+    /** Everything on disk at load time is unpushed until proven synced
+     *  by the first reconcile. */
+    private fun loadedFromDisk(list: List<Playlist>): List<Playlist> {
+        dirty.addAll(list.map { it.id })
+        return list
+    }
+
+    private fun loadFile(target: File): List<Playlist>? {
         return try {
-            if (!file.isFile) return emptyList()
-            val o = JSONObject(file.readText())
+            if (!target.isFile) return null
+            val o = JSONObject(target.readText())
             val arr = o.optJSONArray("playlists") ?: JSONArray()
-            val list = List(arr.length()) { Playlist.fromJson(arr.getJSONObject(it)) }
-            // Everything on disk at load time is unpushed until proven
-            // synced by the first reconcile.
-            dirty.addAll(list.map { it.id })
-            list
+            List(arr.length()) { Playlist.fromJson(arr.getJSONObject(it)) }
         } catch (_: Exception) {
-            emptyList()
+            null
         }
     }
 
     private fun persist(playlists: List<Playlist>) {
+        val arr = JSONArray()
+        playlists.forEach { arr.put(it.toJson()) }
+        val json = JSONObject().put("playlists", arr).toString()
+        synchronized(persistLock) {
+            writeAtomic(file, json)
+            writeAtomic(snapshotFile, json)
+        }
+    }
+
+    /** Write to a temp file, then rename over the target: a kill between
+     *  the two leaves the previous good content intact. */
+    private fun writeAtomic(target: File, text: String) {
         try {
-            val arr = JSONArray()
-            playlists.forEach { arr.put(it.toJson()) }
-            file.writeText(JSONObject().put("playlists", arr).toString())
+            val tmp = File(target.parentFile, target.name + ".tmp")
+            tmp.writeText(text)
+            if (!tmp.renameTo(target)) {
+                target.delete()
+                tmp.renameTo(target)
+            }
         } catch (_: Exception) {
         }
     }

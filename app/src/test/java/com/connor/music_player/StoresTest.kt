@@ -13,12 +13,17 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
 /** Playlist store: CRUD, dirty tracking for the sync push, and remote
- *  application (the local half of the playlist reconcile). */
+ *  application (the local half of the playlist reconcile). Plus the
+ *  cold-start persistence contract: atomic writes, the snapshot
+ *  fallback, and the loaded gate the UI's empty state waits on. */
 @RunWith(RobolectricTestRunner::class)
 class PlaylistStoreTest {
 
     private fun newStore(): PlaylistStore =
         PlaylistStore(ApplicationProvider.getApplicationContext())
+
+    private fun filesDir(): java.io.File =
+        ApplicationProvider.getApplicationContext<android.content.Context>().filesDir
 
     @Test
     fun createRenameDeleteAndTracks() {
@@ -66,6 +71,60 @@ class PlaylistStoreTest {
         Thread.sleep(5)
         store.rename(p.id, "Y")
         assertTrue(store.byId(p.id)!!.updatedAt >= before)
+    }
+
+    @Test
+    fun persistenceSurvivesReload() {
+        val store = newStore()
+        val a = store.create("Alpha")
+        val b = store.create("Beta")
+        store.addTrack(a.id, "x/y.mp3")
+        val aAfter = store.byId(a.id)!!
+
+        val reloaded = newStore()
+        assertEquals(listOf(aAfter, b), reloaded.live())
+        assertEquals(listOf("x/y.mp3"), reloaded.byId(a.id)?.trackIds)
+        // Disk state is unpushed until the first reconcile proves it.
+        assertTrue(reloaded.dirtyPlaylists().map { it.id }.containsAll(listOf(a.id, b.id)))
+        // Both files land, with no temp leftovers.
+        assertTrue(java.io.File(filesDir(), "playlists.json").isFile)
+        assertTrue(java.io.File(filesDir(), "playlists-snapshot.json").isFile)
+        assertTrue(filesDir().listFiles()!!.none { it.name.endsWith(".tmp") })
+    }
+
+    @Test
+    fun snapshotRecoversWhenPrimaryFileLost() {
+        val store = newStore()
+        val p = store.create("Survivor")
+
+        // The cold-start bug's precondition: the primary file is gone or
+        // truncated (killed mid-write); the snapshot carries the data.
+        java.io.File(filesDir(), "playlists.json")
+            .writeText("{\"playlists\": [{\"id\": \"tru")
+
+        val reloaded = newStore()
+        assertEquals(listOf(p), reloaded.live())
+        assertEquals("Survivor", reloaded.byId(p.id)?.name)
+    }
+
+    @Test
+    fun corruptFilesLoadEmptyWithoutCrashing() {
+        java.io.File(filesDir(), "playlists.json").writeText("not json at all")
+        java.io.File(filesDir(), "playlists-snapshot.json").writeText("{")
+        val store = newStore()
+        assertTrue(store.live().isEmpty())
+        // and the store still works from here
+        assertEquals(1, store.create("Fresh").let { store.live() }.size)
+    }
+
+    @Test
+    fun loadedGateStartsClosedAndFlipsOnce() {
+        val store = newStore()
+        assertFalse(store.loaded.value)
+        store.markLoaded()
+        assertTrue(store.loaded.value)
+        // A fresh process starts unloaded again - the gate is per-run.
+        assertFalse(newStore().loaded.value)
     }
 }
 

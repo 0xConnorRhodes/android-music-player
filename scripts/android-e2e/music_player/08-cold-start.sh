@@ -89,6 +89,8 @@ e2e_tap_text "Save"
 # create() navigates into the playlist detail
 e2e_wait_text "Add tracks" 20
 e2e_tap_desc "Add tracks"
+e2e_wait_text "Search songs, albums, artists" 20
+adb_e shell input text 'Alpha' >/dev/null; sleep 1   # the overlay lists nothing until a query lands
 e2e_wait_text "Alpha Tone" 20   # the search overlay lists the scanned seeds
 e2e_tap_text "Alpha Tone"
 sleep 1

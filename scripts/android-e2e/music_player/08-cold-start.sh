@@ -61,6 +61,10 @@ seed "E2E Artist/First Album/02 - Beta Tone.mp3" "Beta Tone" "E2E Artist" "First
 seed "Other Artist/Second Album/01 - Gamma Tone.mp3" "Gamma Tone" "Other Artist" "Second Album" 1 660
 
 # --- scratch database + sync-override marker, BEFORE the first launch ------
+# Recreate empty: a prior failed run's pushed playlists would otherwise
+# arrive in leg 1's first sync and the first-run assertions would lie.
+delcode=$(curl -s -o /dev/null -w '%{http_code}' -u "connor:$(cat "$COUCH_PASS_FILE")" -X DELETE "$COUCH")
+[ "$delcode" = "200" ] || [ "$delcode" = "404" ] || { echo "scenario: cannot drop stale scratch DB ($delcode)"; exit 1; }
 code=$(curl -s -o /dev/null -w '%{http_code}' -u "connor:$(cat "$COUCH_PASS_FILE")" -X PUT "$COUCH")
 [ "$code" = "201" ] || [ "$code" = "412" ] || { echo "scenario: cannot create scratch DB ($code)"; exit 1; }
 

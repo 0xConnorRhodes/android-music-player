@@ -84,12 +84,31 @@ e2e_grant_tree_via_picker "Tap to choose the music folder" "Music"
 e2e_wait_text "No playlists yet" 40
 e2e_screenshot 00-first-run-loaded-empty
 
+# IME text injection intermittently drops the tail of a long string (one
+# run got the playlist named "Cold Star"), so type, VERIFY the field, and
+# retry on a fresh dialog before saving.
+create_named_playlist() { # TYPED-WITH-%s DISPLAY-NAME
+    local attempt
+    for attempt in 1 2 3 4 5; do
+        e2e_tap_desc "New playlist"
+        e2e_wait_text "Playlist name" 15
+        e2e_tap_text "Playlist name"
+        sleep 1
+        adb_e shell input text "$1" >/dev/null
+        sleep 1
+        if e2e_text_on_screen "$2"; then
+            e2e_tap_text "Save"
+            return 0
+        fi
+        echo "scenario: playlist name truncated (attempt $attempt), retrying" >&2
+        adb_e shell input keyevent BACK; sleep 1
+    done
+    echo "e2e: FAIL - could not type the playlist name" >&2
+    return 1
+}
+
 # --- leg 2 setup: a local playlist with one track ---------------------------
-e2e_tap_desc "New playlist"
-e2e_wait_text "Playlist name" 15
-e2e_tap_text "Playlist name"
-adb_e shell input text 'Cold%sStart%sMix' >/dev/null; sleep 1
-e2e_tap_text "Save"
+create_named_playlist 'Cold%sStart%sMix' 'Cold Start Mix'
 # create() navigates into the playlist detail
 e2e_wait_text "Add tracks" 20
 e2e_tap_desc "Add tracks"

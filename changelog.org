@@ -1,3 +1,56 @@
+* v5: the Playlists tab no longer flashes "No playlists yet" on a cold start
+<2026-11-14 Sat>
+
+Reopening the app after a force quit (or a background kill) showed the
+Playlists tab's empty-state message for a second or two before the
+playlists popped in. Three bugs compounded: the UI could not tell
+"not loaded yet" from "genuinely empty", so an empty list rendered the
+"No playlists yet" note while the startup sync was still in flight; the
+local store file was written with a plain truncating write, so a kill
+mid-persist (Connor's phone gets killed a lot) left =playlists.json=
+empty until the first reconcile rebuilt it from CouchDB; and
+App.onCreate ran the whole folder walk BEFORE the playlist sync, so
+even that rebuild waited behind the entire scan.
+
+The store now persists through write-then-rename and keeps a second
+file (=playlists-snapshot.json=) alongside the primary; load() falls
+back to it when the primary is missing or corrupt, so a lost file no
+longer blanks the tab at all. PlaylistStore exposes a =loaded= gate -
+true once the disk state is applied AND the first sync attempt has
+finished (SyncEngine marks it on every exit path, offline included) -
+and PlaylistsTab shows a centered spinner until the gate opens: the
+empty note may only appear after a completed load, so a first-ever run
+ends on it legitimately while a cold start with cached playlists never
+sees it. The startup order flipped to sync-first (one CouchDB
+roundtrip, then the scan continues in the background), so even after a
+local loss the playlists land in one roundtrip instead of behind the
+scan. The library index gets the same atomic write. Existing installs
+heal on the first mutation or sync, which writes both files.
+
+The CouchDB model is untouched: playlists still live in infra-music_
+player with full CRUD, offline use, and the same last-writer-wins
+reconcile; nothing in the sync engine's pull/push changed except the
+loaded marking. The v4 Muse Launcher intent remote-control path is
+untouched and e2e 07-launcher-command (cold intent → playback → result
+doc, folded + unfolded) passes on this build, as do 01–03 and 05.
+
+New e2e 08-cold-start pins the whole contract: after creating a
+playlist and force-stopping, an OFFLINE relaunch renders it in the
+first uiautomator dump (proven local - sync cannot run) with no empty
+flash across a dump loop and a screenrecord, the cached playlist opens
+(interactive right away), and an online relaunch still renders
+instantly while the background reconcile pulls a playlist seeded in
+CouchDB while the app was stopped and the list updates live; the same
+instant render is verified in the unfolded posture and with the
+primary file deleted outright (snapshot recovery). Scenario-created
+playlists can no longer reach production data: a debug build reads
+=files/e2e_couch_db= and targets that scratch database instead (the
+notes app's e2e_no_sync pattern; release builds ignore the marker), so
+08 creates and deletes =infra-music_player_e2e= and never touches
+Connor's real playlists. Unit tests cover the persistence round-trip,
+snapshot recovery, corrupt-file safety, and the loaded gate (including
+the offline and failed-network paths in SyncEngine).
+
 * v4: remote commands arrive as Muse Launcher intents; the push path is gone
 <2026-11-14 Sat>
 

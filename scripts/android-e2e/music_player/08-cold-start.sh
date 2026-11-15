@@ -68,7 +68,7 @@ code=$(curl -s -o /dev/null -w '%{http_code}' -u "connor:$(cat "$COUCH_PASS_FILE
 # marker, so the grant and the marker both happen below, in order.
 adb_e shell pm clear "$PKG" >/dev/null
 adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
-adb_e shell "run-as $PKG sh -c 'echo infra-music_player_e2e > files/e2e_couch_db'"
+adb_e shell "run-as $PKG sh -c 'mkdir -p files && echo infra-music_player_e2e > files/e2e_couch_db'"
 
 # --- leg 1: first run - empty state only after the first load --------------
 e2e_launch "$PKG/.MainActivity"

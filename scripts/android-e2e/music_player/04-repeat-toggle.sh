@@ -124,19 +124,23 @@ fold_device()  { adb_e emu fold >/dev/null 2>&1 || adb_e shell cmd device_state 
 unfold_device(){ adb_e emu unfold >/dev/null 2>&1 || true; sleep 4; }
 
 # Re-open the player page after an activity-recreating posture change: the
-# process (and its MediaController, repeat state included) survives, the
-# activity lands back on the library with the mini bar.
+# process (and its MediaController, repeat state included) survives - and in
+# practice the player page itself survives too (nav state is kept), so the
+# app may already be there. If it instead landed on the library with the
+# mini bar, navigate in via the queue page. Whichever state the service
+# kept, it must be one of the two.
 open_player_page() {
     e2e_launch "$PKG/.MainActivity"
-    e2e_wait_text "Playlists" 30
-    e2e_tap_text "Up Next queue"
-    e2e_wait_text "Up Next" 15
-    e2e_tap_text "Back to player"
-    # whichever state the service kept; just needs to be one of the two
-    local i s
-    for i in $(seq 20); do
+    local i s navigated=""
+    for i in $(seq 30); do
         s=$(repeat_state_now)
         case "$s" in "Repeat one"|"Repeat queue") printf '%s' "$s"; return 0 ;; esac
+        if [ -z "$navigated" ] && e2e_text_on_screen "Playlists"; then
+            navigated=1
+            e2e_tap_text "Up Next queue"
+            e2e_wait_text "Up Next" 15
+            e2e_tap_text "Back to player"
+        fi
         sleep 1
     done
     echo "FAIL: player page repeat control never appeared"; exit 1

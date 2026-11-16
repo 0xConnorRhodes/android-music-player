@@ -77,6 +77,15 @@ assert_no_off() {
 
 other_of() { case "$1" in "Repeat one") echo "Repeat queue" ;; *) echo "Repeat one" ;; esac; }
 
+wait_dumpable() { # [TIMEOUT_S] - retry until the tree idles (spinner gone)
+    local i
+    for i in $(seq "${1:-30}"); do
+        e2e_dump >/dev/null 2>&1 && return 0
+        sleep 1
+    done
+    echo "FAIL: UI never became dumpable (idle)"; exit 1
+}
+
 toggle_repeat() { # FROM -> prints NEW state; asserts the flip and no off
     local from="$1" to i
     to=$(other_of "$from")
@@ -156,6 +165,10 @@ open_player_page() {
 # --- leg 1: first posture, cold app --------------------------------------
 e2e_launch "$PKG/.MainActivity"
 e2e_wait_text "Playlists" 30
+# The cold-start loaded-gate spinner (see music_player learnings) animates
+# until the first playlist sync attempt settles, keeping uiautomator from
+# idling - wait for a dumpable tree before the first tap.
+wait_dumpable 45
 e2e_grant_tree_via_picker "Tap to choose the music folder" "Music"
 e2e_tap_text "Albums"
 e2e_wait_text "First Album" 20

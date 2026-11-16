@@ -94,7 +94,7 @@ toggle_repeat() { # FROM -> prints NEW state; asserts the flip and no off
 }
 
 repeat_leg() { # TAG HWC_DISPLAY - 4 taps, alternating exactly, shots of each state
-    local tag="$1" hwc="$2" state i shot_one="" shot_all=""
+    local tag="$1" hwc="$2" state i
     state=$(repeat_state_now)
     case "$state" in
         "Repeat one"|"Repeat queue") ;;
@@ -104,17 +104,24 @@ repeat_leg() { # TAG HWC_DISPLAY - 4 taps, alternating exactly, shots of each st
     for i in 1 2 3 4; do
         state=$(toggle_repeat "$state")
         note "$tag tap $i -> $state"
-        case "$state" in
-            "Repeat one") [ -z "$shot_one" ] && shot_one="$tag-state-repeat-one";;
-            "Repeat queue") [ -z "$shot_all" ] && shot_all="$tag-state-repeat-all";;
-        esac
     done
-    # State after an even tap count matches the leg's start; shoot it now,
-    # then tap twice to land on the other state for its shot (still no off).
-    shot "$hwc" "$shot_one"
+    # Screenshot both displayed states, reading the state fresh from the dump
+    # right before each shot so the filename matches what is on screen. After
+    # the even tap count the state equals the leg's start; one toggle lands on
+    # the other.
+    shot_current "$tag" "$hwc"
     state=$(toggle_repeat "$state")
-    state=$(toggle_repeat "$state")
-    shot "$hwc" "$shot_all"
+    shot_current "$tag" "$hwc"
+}
+
+shot_current() { # TAG HWC_DISPLAY - fresh-dump read, then screenshot that state
+    local tag="$1" hwc="$2" s
+    s=$(repeat_state_now)
+    case "$s" in
+        "Repeat one") shot "$hwc" "$tag-state-repeat-one" ;;
+        "Repeat queue") shot "$hwc" "$tag-state-repeat-all" ;;
+        *) echo "FAIL: unexpected repeat state '$s' at screenshot time"; exit 1 ;;
+    esac
 }
 
 # --- posture switching ----------------------------------------------------

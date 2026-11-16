@@ -43,7 +43,12 @@ data class NowPlaying(
  * MediaController wrapper: owns the timeline (which mirrors QueueStore),
  * repeat/shuffle state, the position ticker, and ReplayGain selection.
  * Repeat one is the default state at every launch (Connor's usual
- * listening); it is deliberately not persisted.
+ * listening); it is deliberately not persisted, so no saved repeat-off
+ * state can survive a restart. The player-page button toggles between
+ * just repeat one and repeat all ([cycleRepeatMode]); repeat off is not
+ * in that cycle. (The Muse remote's explicit set_repeat off command is
+ * a separate entry point and still honored; if an off state is ever
+ * active when the button is tapped, the tap lands on repeat all.)
  *
  * Also the command path's actuator: [awaitReady] lets a caller in a
  * freshly woken process wait for the controller, after which the play /
@@ -237,12 +242,12 @@ class PlayerConnection(
         onNowPlayingChanged()
     }
 
+    /** Toggle the button's two states: repeat one <-> repeat all. */
     fun cycleRepeatMode() {
         val c = _controller.value ?: return
         c.repeatMode = when (c.repeatMode) {
-            Player.REPEAT_MODE_ONE -> Player.REPEAT_MODE_ALL
-            Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_OFF
-            else -> Player.REPEAT_MODE_ONE
+            Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+            else -> Player.REPEAT_MODE_ALL
         }
         _repeatMode.value = c.repeatMode
         updateReplayGain()

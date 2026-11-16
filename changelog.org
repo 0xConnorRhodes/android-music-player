@@ -1,3 +1,28 @@
+* v6: the player's repeat button toggles between repeat one and repeat all - repeat off is out of the cycle
+<2026-11-15 Sun>
+
+The player page's repeat button used to cycle three states (repeat off
+→ repeat one → repeat all → back to off); the off stop is gone.
+Tapping now toggles exactly two states - repeat one and repeat all -
+from repeat one, which stays the launch default. PlayerConnection
+already forces REPEAT_MODE_ONE on every connect and repeat mode remains
+deliberately unpersisted, so no saved repeat-off preference can exist
+to migrate; and if an off state is somehow active when the button is
+tapped, the tap lands on repeat all, so the button can never produce
+repeat off. The Muse remote's explicit set_repeat command (which can
+still set off on request) is a separate entry point and unchanged.
+ReplayGain context selection is untouched - it keys off the active
+mode, and both remaining modes behave exactly as before.
+
+New e2e 04-repeat-toggle pins the contract on the pooled fold AVD: with
+playback seeded and the player page open, the button is tapped four
+times per posture (unfolded inner display, folded cover display, and
+once more after an unfold transition cycle), asserting the button's
+content-desc alternates exactly between "Repeat one" and "Repeat
+queue" with "Repeat off" never on screen, plus a screenshot of each
+displayed state per posture; on the phone AVD the unfolded leg is the
+usual wm-size override.
+
 * v5: the Playlists tab no longer flashes "No playlists yet" on a cold start
 <2026-11-14 Sat>
 

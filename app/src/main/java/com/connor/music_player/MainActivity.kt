@@ -203,7 +203,8 @@ private fun AppNav() {
             onBack = {
                 playerOpen = false
                 playerOpenFromDrag = false
-            }
+            },
+            onOpenSearch = { searchOpen = true }
         )
         if (searchOpen) {
             SearchOverlay(
@@ -229,7 +230,8 @@ private fun PlayerOverlayHost(
     open: Boolean,
     fromDrag: Boolean,
     page: Int,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onOpenSearch: () -> Unit
 ) {
     AnimatedVisibility(
         visible = open,
@@ -239,7 +241,11 @@ private fun PlayerOverlayHost(
         modifier = Modifier.fillMaxSize()
     ) {
         key(page) {
-            PlayerScreen(onBack = onBack, initialPage = page)
+            PlayerScreen(
+                onBack = onBack,
+                initialPage = page,
+                onOpenSearch = onOpenSearch
+            )
         }
     }
 }

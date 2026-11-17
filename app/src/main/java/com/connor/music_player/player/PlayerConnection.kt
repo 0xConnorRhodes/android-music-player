@@ -50,6 +50,16 @@ data class NowPlaying(
  * a separate entry point and still honored; if an off state is ever
  * active when the button is tapped, the tap lands on repeat all.)
  *
+ * The queue itself wraps around by default: advancing past the last
+ * item returns to the first, and a natural end of the last item under
+ * repeat off wraps too - repeat off is driven on the controller as
+ * repeat all ([controllerRepeat]), which Media3 wraps natively. Repeat
+ * mode only governs natural transitions and looping; the next/previous
+ * buttons advance through the queue in either state ([next],
+ * [previous]). The previous button first rewinds the current track to
+ * its start when it is past the rewind threshold, and only a second
+ * press (now at the start) steps back a track.
+ *
  * Also the command path's actuator: [awaitReady] lets a caller in a
  * freshly woken process wait for the controller, after which the play /
  * transport / queue functions work exactly as they do from the UI.
@@ -106,7 +116,11 @@ class PlayerConnection(
                     }
 
                     override fun onRepeatModeChanged(repeatMode: Int) {
-                        _repeatMode.value = repeatMode
+                        // The controller's mode is a translated view of the
+                        // app-level one (repeat off runs as repeat all); the
+                        // app-level state is the truth and is written only by
+                        // setRepeatMode/cycleRepeatMode, so nothing to mirror
+                        // here - mirroring would clobber an active repeat-off.
                         updateReplayGain()
                         onNowPlayingChanged()
                     }
@@ -230,14 +244,52 @@ class PlayerConnection(
         publish()
         onNowPlayingChanged()
     }
-    fun next() { _controller.value?.seekToNextMediaItem() }
-    fun previous() { _controller.value?.seekToPreviousMediaItem() }
+    /**
+     * Advance one queue position, wrapping around at the end of the
+     * queue (wrap-around is the queue's default shape). Repeat mode
+     * governs natural transitions only: under repeat one the plain
+     * order advances (Media3's own seek under one would restart the
+     * current item); otherwise the controller is in repeat all (repeat
+     * off is driven as repeat all), whose seek follows the shuffle
+     * order and wraps at the end by itself.
+     */
+    fun next() {
+        val c = _controller.value ?: return
+        val count = c.mediaItemCount
+        if (count == 0) return
+        if (_repeatMode.value == Player.REPEAT_MODE_ONE) {
+            c.seekTo((c.currentMediaItemIndex + 1) % count, 0)
+        } else {
+            c.seekToNextMediaItem()
+        }
+    }
+
+    /**
+     * The previous button's two-stage behavior: past the rewind
+     * threshold the first press rewinds the current track to its start;
+     * a second press (now at the start) goes to the previous track,
+     * wrapping around at the queue's start.
+     */
+    fun previous() {
+        val c = _controller.value ?: return
+        val count = c.mediaItemCount
+        if (count == 0) return
+        if (c.currentPosition > PREVIOUS_REWIND_THRESHOLD_MS) {
+            c.seekTo(0)
+            return
+        }
+        if (_repeatMode.value == Player.REPEAT_MODE_ONE) {
+            c.seekTo((c.currentMediaItemIndex - 1 + count) % count, 0)
+        } else {
+            c.seekToPreviousMediaItem()
+        }
+    }
     fun seekTo(positionMs: Long) { _controller.value?.seekTo(positionMs) }
 
     fun setRepeatMode(mode: Int) {
         val c = _controller.value ?: return
-        c.repeatMode = mode
         _repeatMode.value = mode
+        c.repeatMode = controllerRepeat(mode)
         updateReplayGain()
         onNowPlayingChanged()
     }
@@ -245,13 +297,24 @@ class PlayerConnection(
     /** Toggle the button's two states: repeat one <-> repeat all. */
     fun cycleRepeatMode() {
         val c = _controller.value ?: return
-        c.repeatMode = when (c.repeatMode) {
+        val mode = when (_repeatMode.value) {
             Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
             else -> Player.REPEAT_MODE_ALL
         }
-        _repeatMode.value = c.repeatMode
+        _repeatMode.value = mode
+        c.repeatMode = controllerRepeat(mode)
         updateReplayGain()
     }
+
+    /**
+     * The controller's repeat mode is a translated view of the app-level
+     * one: repeat off is driven as repeat all, so the queue wraps around
+     * at the end instead of stopping (wrap-around is the queue's default
+     * shape). The app-level state in [repeatMode] stays the source of
+     * truth for the button UI and ReplayGain context.
+     */
+    private fun controllerRepeat(appMode: Int): Int =
+        if (appMode == Player.REPEAT_MODE_OFF) Player.REPEAT_MODE_ALL else appMode
 
     fun setShuffle(enabled: Boolean) {
         val c = _controller.value ?: return
@@ -362,5 +425,12 @@ class PlayerConnection(
 
     companion object {
         private const val TAG = "PlayerConnection"
+
+        /**
+         * Positions past this count as mid-track: the previous button
+         * rewinds to the start instead of stepping back a track. The
+         * platform's own default maxSeekToPreviousPosition.
+         */
+        const val PREVIOUS_REWIND_THRESHOLD_MS = 3000L
     }
 }

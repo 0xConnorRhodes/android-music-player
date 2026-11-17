@@ -6,6 +6,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -67,12 +68,13 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
 import com.connor.music_player.App
-import com.connor.music_player.tags.ReplayGain
 import kotlinx.coroutines.launch
 import kotlin.math.min
 
@@ -86,7 +88,7 @@ import kotlin.math.min
  * default 150). Two panes: the player and the Up Next queue.
  */
 @Composable
-fun PlayerScreen(onBack: () -> Unit, initialPage: Int) {
+fun PlayerScreen(onBack: () -> Unit, initialPage: Int, onOpenSearch: () -> Unit) {
     val app = App.get()
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -94,6 +96,17 @@ fun PlayerScreen(onBack: () -> Unit, initialPage: Int) {
     val dismissPx = with(density) { app.settings.dismissSwipeDp.collectAsState().value.dp.toPx() }
 
     var page by rememberSaveable { mutableIntStateOf(initialPage) }
+
+    // Pull-down search from the player page's top header region, the
+    // notes app's title-bar gesture: a pull that starts at the very top
+    // fills this state instead of the dismiss drag (the header's child
+    // detector claims the gesture first and the root detector cancels),
+    // and releasing past the threshold opens the search overlay over
+    // the player. A pull from anywhere below the header still dismisses.
+    val searchPull = rememberPullToSearchState(onTrigger = onOpenSearch)
+
+    // Long-pressing the album art opens the zoomable viewer (path, title).
+    var artworkViewer by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     // Born at the drag position when the mini bar birthed us; otherwise
     // at 0 (MainActivity's slide-in handles the entrance).
@@ -151,23 +164,34 @@ fun PlayerScreen(onBack: () -> Unit, initialPage: Int) {
             if (page == 1) {
                 QueuePane(onShowPlayer = { page = 0 }, onCollapse = { dismiss() })
             } else {
-                PlayerPane(onShowQueue = { page = 1 }, onCollapse = { dismiss() })
+                PlayerPane(
+                    onShowQueue = { page = 1 },
+                    onCollapse = { dismiss() },
+                    searchPull = searchPull,
+                    onOpenArtwork = { path, title -> artworkViewer = path to title }
+                )
             }
+            PullSearchPill(searchPull, Modifier.align(Alignment.TopCenter))
+        }
+        artworkViewer?.let { (path, title) ->
+            ArtworkViewerOverlay(path, title, onDismiss = { artworkViewer = null })
         }
     }
 }
 
 @Composable
-private fun PlayerPane(onShowQueue: () -> Unit, onCollapse: () -> Unit) {
+private fun PlayerPane(
+    onShowQueue: () -> Unit,
+    onCollapse: () -> Unit,
+    searchPull: PullToSearchState,
+    onOpenArtwork: (String, String) -> Unit
+) {
     val app = App.get()
     val np by app.player.nowPlaying.collectAsState()
     val position by app.player.positionMs.collectAsState()
     val repeatMode by app.player.repeatMode.collectAsState()
     val shuffle by app.player.shuffle.collectAsState()
     val queueState by app.queue.state.collectAsState()
-    val rgMode by app.settings.replayGainMode.collectAsState()
-    val preampWith by app.settings.preampWithDb.collectAsState()
-    val preampWithout by app.settings.preampWithoutDb.collectAsState()
 
     var seekDrag by remember { mutableStateOf<Float?>(null) }
 
@@ -175,6 +199,7 @@ private fun PlayerPane(onShowQueue: () -> Unit, onCollapse: () -> Unit) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
+                .titlePullToSearch(searchPull)
                 .fillMaxWidth()
                 .padding(horizontal = 4.dp, vertical = 4.dp)
         ) {
@@ -215,18 +240,18 @@ private fun PlayerPane(onShowQueue: () -> Unit, onCollapse: () -> Unit) {
             return@Column
         }
 
-        val track = app.library.track(now.relPath)
-        val gainDb = track?.let {
-            ReplayGain.effectiveGainDb(
-                it.replayGain, rgMode, app.player.playbackContext(), preampWith, preampWithout
-            )
-        } ?: 0f
-
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val sideBySide = maxWidth >= 480.dp && maxHeight <= 760.dp
             if (sideBySide) {
                 Row(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-                    ArtworkPane(now.artworkPath, now.title, Modifier.weight(1f).fillMaxHeight())
+                    ArtworkPane(
+                        now.artworkPath,
+                        now.title,
+                        Modifier.weight(1f).fillMaxHeight(),
+                        onLongPress = {
+                            now.artworkPath?.let { onOpenArtwork(it, now.title) }
+                        }
+                    )
                     Column(
                         Modifier
                             .weight(1f)
@@ -252,14 +277,21 @@ private fun PlayerPane(onShowQueue: () -> Unit, onCollapse: () -> Unit) {
                             onCycleRepeat = { app.player.cycleRepeatMode() },
                             onToggleShuffle = { app.player.setShuffle(!shuffle) }
                         )
-                        GainLabel(gainDb)
+                        Spacer(Modifier.height(12.dp))
                     }
                 }
             } else {
                 Column(Modifier.fillMaxSize().padding(horizontal = 24.dp)) {
                     // The artwork pane is the flexible element: any space
                     // pressure lands here, never on the controls.
-                    ArtworkPane(now.artworkPath, now.title, Modifier.weight(1f).fillMaxWidth())
+                    ArtworkPane(
+                        now.artworkPath,
+                        now.title,
+                        Modifier.weight(1f).fillMaxWidth(),
+                        onLongPress = {
+                            now.artworkPath?.let { onOpenArtwork(it, now.title) }
+                        }
+                    )
                     TrackTitles(now.title, now.artist)
                     SeekBar(
                         positionMs = position,
@@ -278,7 +310,6 @@ private fun PlayerPane(onShowQueue: () -> Unit, onCollapse: () -> Unit) {
                         onCycleRepeat = { app.player.cycleRepeatMode() },
                         onToggleShuffle = { app.player.setShuffle(!shuffle) }
                     )
-                    GainLabel(gainDb)
                     Spacer(Modifier.height(12.dp))
                 }
             }
@@ -287,9 +318,28 @@ private fun PlayerPane(onShowQueue: () -> Unit, onCollapse: () -> Unit) {
 }
 
 @Composable
-private fun ArtworkPane(artworkPath: String?, title: String, modifier: Modifier) {
+private fun ArtworkPane(
+    artworkPath: String?,
+    title: String,
+    modifier: Modifier,
+    onLongPress: () -> Unit
+) {
     Box(
-        modifier = modifier.clipToBounds(),
+        modifier = modifier
+            .clipToBounds()
+            .then(
+                if (artworkPath == null) {
+                    Modifier
+                } else {
+                    Modifier
+                        // Names the node for uiautomator/accessibility; the
+                        // long-press opens the zoomable artwork viewer.
+                        .semantics { contentDescription = "Album art" }
+                        .pointerInput(Unit) {
+                            detectTapGestures(onLongPress = { onLongPress() })
+                        }
+                }
+            ),
         contentAlignment = Alignment.Center
     ) {
         BoxWithConstraints {
@@ -431,19 +481,6 @@ private fun TransportRow(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun GainLabel(gainDb: Float) {
-    if (gainDb != 0f) {
-        Text(
-            "ReplayGain %+.1f dB".format(gainDb),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.fillMaxWidth(),
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center
-        )
     }
 }
 

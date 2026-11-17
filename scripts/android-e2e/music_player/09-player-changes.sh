@@ -145,18 +145,30 @@ leg() { # TAG HWC
         echo "FAIL: ReplayGain readout still on the player page"; exit 1
     fi
 
-    # 4. Previous two-stage. Wait until the position clears the 3s
-    #    rewind threshold, then rewind in place.
+    # 4. Previous two-stage. Once the position clears the 3s rewind
+    #    threshold, pause - the frozen position makes both presses
+    #    deterministic (no replay of the race where the position grows
+    #    back past the threshold between the two presses).
+    local i
     for i in $(seq 30); do
         pos=$(position_seconds)
         [ -n "$pos" ] && [ "$pos" -ge 5 ] && break
         sleep 1
     done
     [ -n "$pos" ] && [ "$pos" -ge 5 ] || { echo "FAIL: position never passed the rewind threshold (pos='$pos')"; exit 1; }
-    note "$tag rewind leg: position ${pos}s"
+    e2e_tap_desc "Pause"
+    for i in $(seq 10); do
+        [ "$(e2e_desc_count "Play")" -ge 1 ] && break
+        sleep 1
+    done
+    [ "$(e2e_desc_count "Play")" -ge 1 ] || { echo "FAIL: playback did not pause"; exit 1; }
+    note "$tag rewind leg: frozen position ${pos}s"
     e2e_tap_desc "Previous track"
-    sleep 2
-    pos2=$(position_seconds)
+    for i in $(seq 10); do
+        pos2=$(position_seconds)
+        [ -n "$pos2" ] && [ "$pos2" -lt 3 ] && break
+        sleep 1
+    done
     [ -n "$pos2" ] && [ "$pos2" -lt 3 ] \
         || { echo "FAIL: first previous press did not rewind (was ${pos}s, now '${pos2}s')"; exit 1; }
     e2e_assert_text "RG Tone"   # same track, rewound to its start

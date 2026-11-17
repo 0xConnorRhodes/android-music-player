@@ -1,3 +1,59 @@
+* v7: player page cleanup - readout gone, artwork viewer, queue wrap-around, previous rewind, header pull-search
+<2026-11-17 Mon>
+
+Five player-page changes in one pass, all pinned by the new e2e
+09-player-changes on both pooled AVDs (phone wm-unfolded leg; real
+fold/unfold on the fold AVD, per-display screenshots read per state).
+
+The ReplayGain readout under the transport row is gone - both layouts
+computed the effective gain only to display it, so the PlayerPane gain
+selection is deleted too; actual gain application (ReplayGainAudio-
+Processor + PlayerConnection.updateReplayGain) is untouched, and the
+Settings screen still owns the mode/preamp choices. The e2e proves the
+removal honestly: the fixture album now seeds a track with a real
+REPLAYGAIN_TRACK_GAIN=-6.0 dB tag (TXXX, the TagReaderTest-pinned
+path), which the old build rendered as "ReplayGain -6.0 dB" and this
+build must not.
+
+Long-pressing the album art opens a fullscreen gallery-style viewer
+(ArtworkViewer): pinch to zoom (1x-6x), pan while zoomed with the pan
+clamped so the art can't be dragged offscreen, double-tap toggles
+1x/2.5x, tap or the system back gesture closes it back onto the player.
+The pinch/pan math lives in ArtworkZoomState, unit-tested without a
+screen; the art node gained an "Album art" content-description (also
+the e2e long-press target) and the viewer's image is discoverable in
+dumps as "Zoomed album art".
+
+The queue now wraps around by default. Media3 resolves Next/Previous
+under repeat one to the CURRENT item (restart), and a natural end under
+repeat off stops the queue; now repeat off is driven on the controller
+as repeat all (PlayerConnection.controllerRepeat), so natural end wraps
+and Media3's seek wraps shuffle-aware, while under repeat one the
+buttons advance by plain index with wrap. Repeat mode keeps governing
+looping only; the app-level repeat state (button UI, ReplayGain
+context) is unchanged, and the controller-mode listener no longer
+mirrors (it would clobber an active repeat-off).
+
+The previous button is two-stage: past 3s into the track (the
+platform's own maxSeekToPrevious default) the first press rewinds the
+current track to its start; a second press, now at the start, steps
+back a track - wrapping at the queue's start like Next does at its end.
+Before this, rewind-to-start was unreachable from the button.
+
+Pulling down from the player page's top header region opens the search
+overlay directly (the notes title-bar gesture): the header row carries
+titlePullToSearch with its own PullToSearchState firing into
+MainActivity's searchOpen, and the search pill affordance shows while
+pulling. The header's child drag detector claims the gesture first, so
+the root dismiss drag cancels - pulls that start below the header still
+dismiss the player exactly as before.
+
+Known pre-existing (not this pass): 01-library and 02-playback fail on
+the pooled fold AVD at their sheet-BACK and hardcoded-shade-tap steps
+respectively; verified failing identically on the parent commit
+(apps/android/music_player/learnings/01-and-02-fail-on-fold-avd-
+pre-existing.md). The fold AVD passes 03/04/05/07/08 and the new 09.
+
 * v6: the player's repeat button toggles between repeat one and repeat all - repeat off is out of the cycle
 <2026-11-15 Sun>
 

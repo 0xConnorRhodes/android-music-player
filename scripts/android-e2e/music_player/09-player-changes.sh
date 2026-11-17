@@ -36,23 +36,29 @@ adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&
 if ! adb_e shell "test -f '/sdcard/Music/E2E Artist/First Album/03 - RG Tone.mp3'" || \
    ! adb_e shell "test -f '/sdcard/Music/E2E Artist/First Album/cover.jpg'"; then
     seed() {
-        local rel="$1" title="$2" no="$3" freq="$4" extra="$5"
+        local rel="$1" title="$2" no="$3" freq="$4"
         local tmp="/tmp/e2e-music-seed.mp3"
         ffmpeg -v error -y -f lavfi -i "sine=frequency=${freq}:duration=30" \
             -metadata title="$title" -metadata artist="E2E Artist" \
             -metadata album="First Album" -metadata album_artist="E2E Artist" \
-            -metadata track="$no" $extra -id3v2_version 3 "$tmp"
+            -metadata track="$no" -id3v2_version 3 "$tmp"
         adb_e shell "mkdir -p '/sdcard/Music/$(dirname "$rel")'" >/dev/null
         adb_e push "$tmp" "/sdcard/Music/$rel" >/dev/null
     }
-    seed "E2E Artist/First Album/01 - Alpha Tone.mp3" "Alpha Tone" 1 440 ""
-    seed "E2E Artist/First Album/02 - Beta Tone.mp3" "Beta Tone" 2 550 ""
+    seed "E2E Artist/First Album/01 - Alpha Tone.mp3" "Alpha Tone" 1 440
+    seed "E2E Artist/First Album/02 - Beta Tone.mp3" "Beta Tone" 2 550
     # REPLAYGAIN_TRACK_GAIN=-6.0 dB -> SMART mode + repeat-one context
     # yields -6.0 dB effective; before v7 the player page showed
     # "ReplayGain -6.0 dB" for this track (TagReader's TXXX path is
     # unit-pinned in TagReaderTest).
-    seed "E2E Artist/First Album/03 - RG Tone.mp3" "RG Tone" 3 770 \
-        '-metadata REPLAYGAIN_TRACK_GAIN=-6.0 dB'
+    tmp="/tmp/e2e-music-seed.mp3"
+    ffmpeg -v error -y -f lavfi -i "sine=frequency=770:duration=30" \
+        -metadata title="RG Tone" -metadata artist="E2E Artist" \
+        -metadata album="First Album" -metadata album_artist="E2E Artist" \
+        -metadata track=3 -metadata REPLAYGAIN_TRACK_GAIN="-6.0 dB" \
+        -id3v2_version 3 "$tmp"
+    adb_e shell "mkdir -p '/sdcard/Music/E2E Artist/First Album'" >/dev/null
+    adb_e push "$tmp" "/sdcard/Music/E2E Artist/First Album/03 - RG Tone.mp3" >/dev/null
     ffmpeg -v error -y -f lavfi -i testsrc2=size=512x512 -frames:v 1 /tmp/e2e-cover.jpg
     adb_e push /tmp/e2e-cover.jpg "/sdcard/Music/E2E Artist/First Album/cover.jpg" >/dev/null
 fi

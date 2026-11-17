@@ -108,20 +108,33 @@ assert_player_page() {
     fi
 }
 
+# Get back to the library root from wherever the app restored: a
+# posture change recreates the activity and the nav stack can come back
+# on the album detail (deepest destination), the player page, etc.
+go_library() {
+    local i
+    for i in $(seq 12); do
+        e2e_text_on_screen "Playlists" && return 0
+        if [ "$(e2e_desc_count "Repeat one")" -ge 1 ] || [ "$(e2e_desc_count "Repeat queue")" -ge 1 ]; then
+            e2e_tap_desc "Close player"
+        else
+            adb_e shell input keyevent BACK
+        fi
+        sleep 1
+    done
+    echo "FAIL: never reached the library root"; exit 1
+}
+
 # --- one full behavior sequence per posture; HWC index for shots ---------
 leg() { # TAG HWC
     local tag="$1" hwc="$2" pos pos2 i
 
     e2e_launch "$PKG/.MainActivity"
     wait_dumpable 45
-    # A player page restored across a posture change (nav state survives,
-    # see 04-repeat-toggle's learning) goes down first so every leg
-    # starts from the library deterministically.
-    if [ "$(e2e_desc_count "Repeat one")" -ge 1 ] || [ "$(e2e_desc_count "Repeat queue")" -ge 1 ]; then
-        e2e_tap_desc "Close player"
-        sleep 1
-    fi
-    e2e_wait_text "Playlists" 30
+    # Whatever the recreation restored (player page, album detail) is
+    # unwound to the library root so every leg starts deterministically.
+    go_library
+    e2e_wait_text "Playlists" 10
     e2e_grant_tree_via_picker "Tap to choose the music folder" "Music"
     e2e_tap_text "Albums"
     e2e_wait_text "First Album" 20

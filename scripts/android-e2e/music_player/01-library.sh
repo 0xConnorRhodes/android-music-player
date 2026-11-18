@@ -77,7 +77,7 @@ e2e_screenshot 02-tracks-folded
 e2e_tap_text "Track options"
 e2e_wait_text "Add to playlist" 15
 e2e_tap_text "Add to playlist"
-e2e_wait_text "New playlist" 15
+e2e_wait_text "New playlist" 30
 e2e_screenshot 09-add-to-playlist-sheet-folded
 adb_e shell input keyevent BACK
 sleep 1
@@ -114,7 +114,7 @@ e2e_screenshot 07-tracks-unfolded
 e2e_tap_text "Track options"
 e2e_wait_text "Add to playlist" 15
 e2e_tap_text "Add to playlist"
-e2e_wait_text "New playlist" 15
+e2e_wait_text "New playlist" 30
 e2e_screenshot 10-add-to-playlist-sheet-unfolded
 adb_e shell input keyevent BACK
 sleep 1

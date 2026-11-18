@@ -34,6 +34,7 @@ data class NowPlaying(
     val title: String,
     val artist: String,
     val album: String,
+    val albumArtist: String,
     val isPlaying: Boolean,
     val durationMs: Long,
     val artworkPath: String? = null
@@ -378,6 +379,7 @@ class PlayerConnection(
             title = track?.title ?: item.mediaMetadata.title?.toString() ?: item.mediaId,
             artist = track?.artist ?: item.mediaMetadata.artist?.toString() ?: "",
             album = track?.album ?: item.mediaMetadata.albumTitle?.toString() ?: "",
+            albumArtist = track?.albumArtist ?: item.mediaMetadata.albumArtist?.toString() ?: "",
             isPlaying = c.isPlaying,
             durationMs = if (c.duration == androidx.media3.common.C.TIME_UNSET) (track?.durationMs ?: 0) else c.duration,
             artworkPath = track?.artworkPath

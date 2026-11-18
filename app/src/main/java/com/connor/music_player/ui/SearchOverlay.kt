@@ -79,27 +79,18 @@ fun SearchOverlay(
         focusRequester.requestFocus()
     }
 
-    val q = query.trim().lowercase()
+    val q = query.trim()
     val songResults = remember(q, tracks) {
-        if (q.isEmpty()) emptyList() else tracks.filter {
-            it.title.lowercase().contains(q) ||
-                it.artist.lowercase().contains(q) ||
-                it.album.lowercase().contains(q)
-        }
+        if (q.isEmpty()) emptyList() else FuzzySearch.rankTracks(tracks, q)
     }
     val albumResults = remember(q, tracks) {
-        if (q.isEmpty()) emptyList() else app.library.albums().filter {
-            it.name.lowercase().contains(q) || it.artist.lowercase().contains(q)
-        }
+        if (q.isEmpty()) emptyList() else FuzzySearch.rankAlbums(app.library.albums(), q)
     }
     val artistResults = remember(q, tracks) {
-        if (q.isEmpty()) emptyList() else app.library.artists()
-            .filter { it.first.lowercase().contains(q) }
+        if (q.isEmpty()) emptyList() else FuzzySearch.rankArtists(app.library.artists(), q)
     }
     val playlistResults = remember(q, playlists) {
-        if (q.isEmpty()) emptyList() else playlists.filter {
-            !it.deleted && it.name.lowercase().contains(q)
-        }
+        if (q.isEmpty()) emptyList() else FuzzySearch.rankPlaylists(playlists, q)
     }
 
     BackHandler(onBack = onDismiss)

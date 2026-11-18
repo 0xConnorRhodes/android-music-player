@@ -136,6 +136,10 @@ leg() { # TAG HWC
     go_library
     e2e_wait_text "Playlists" 10
     e2e_grant_tree_via_picker "Tap to choose the music folder" "Music"
+    # Wait, then tap: right after the standalone-picker grant the tree
+    # can stay busy (DocumentsUI teardown + rescan publish) and dumps
+    # fail for several seconds (seen standalone on the pooled phone AVD).
+    e2e_wait_text "Albums" 20
     e2e_tap_text "Albums"
     e2e_wait_text "First Album" 20
     e2e_tap_text "First Album"

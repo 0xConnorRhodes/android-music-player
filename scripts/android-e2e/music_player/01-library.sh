@@ -46,6 +46,18 @@ seed "Other Artist/Second Album/01 - Gamma Tone.mp3" "Gamma Tone" "Other Artist"
 adb_e shell pm clear "$PKG" >/dev/null
 adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
 
+# Sync isolation: without the marker the app targets PRODUCTION and
+# pulls every e2e playlist row left there by pre-marker runs (Cold
+# Start Mix / Cloud Arrives copies accumulate) - on the tracks tab's
+# Add-to-playlist sheet those rows pushed "New playlist" below the
+# sheet fold and the scenario could never find it (flake, runs 3-5).
+# A unique per-run name names a DB that does not exist: the pull 404s
+# to an empty list and the loaded gate settles offline-style, with no
+# credentials and nothing written to the server. 08 overwrites the
+# marker with its own scratch DB setup when it runs later.
+E2E_DB_NAME="infra-music_player_e2e_$(date +%s)"
+adb_e shell "run-as $PKG sh -c 'mkdir -p files && echo $E2E_DB_NAME > files/e2e_couch_db'"
+
 e2e_launch "$PKG/.MainActivity"
 # Playlists is the start tab; the five migrated playlists only exist on
 # the real backend, so here assert the tab chrome and the New button.
@@ -77,7 +89,7 @@ e2e_screenshot 02-tracks-folded
 e2e_tap_text "Track options"
 e2e_wait_text "Add to playlist" 15
 e2e_tap_text "Add to playlist"
-e2e_wait_text "New playlist" 30
+e2e_wait_text "New playlist" 45 || { e2e_dump > "$E2E_OUT/sheet-timeout-dump.xml" 2>/dev/null || true; exit 1; }
 e2e_screenshot 09-add-to-playlist-sheet-folded
 adb_e shell input keyevent BACK
 sleep 1
@@ -114,7 +126,7 @@ e2e_screenshot 07-tracks-unfolded
 e2e_tap_text "Track options"
 e2e_wait_text "Add to playlist" 15
 e2e_tap_text "Add to playlist"
-e2e_wait_text "New playlist" 30
+e2e_wait_text "New playlist" 45 || { e2e_dump > "$E2E_OUT/sheet-timeout-dump.xml" 2>/dev/null || true; exit 1; }
 e2e_screenshot 10-add-to-playlist-sheet-unfolded
 adb_e shell input keyevent BACK
 sleep 1

@@ -200,6 +200,7 @@ private fun AppNav() {
             open = playerOpen,
             fromDrag = playerOpenFromDrag,
             page = playerOpenPage,
+            pullState = pullState,
             onBack = {
                 playerOpen = false
                 playerOpenFromDrag = false
@@ -230,6 +231,7 @@ private fun PlayerOverlayHost(
     open: Boolean,
     fromDrag: Boolean,
     page: Int,
+    pullState: PullToSearchState,
     onBack: () -> Unit,
     onOpenSearch: () -> Unit
 ) {
@@ -244,7 +246,8 @@ private fun PlayerOverlayHost(
             PlayerScreen(
                 onBack = onBack,
                 initialPage = page,
-                onOpenSearch = onOpenSearch
+                onOpenSearch = onOpenSearch,
+                navPullState = pullState
             )
         }
     }

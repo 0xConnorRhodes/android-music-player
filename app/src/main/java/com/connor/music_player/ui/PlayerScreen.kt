@@ -4,6 +4,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -88,7 +89,12 @@ import kotlin.math.min
  * default 150). Two panes: the player and the Up Next queue.
  */
 @Composable
-fun PlayerScreen(onBack: () -> Unit, initialPage: Int, onOpenSearch: () -> Unit) {
+fun PlayerScreen(
+    onBack: () -> Unit,
+    initialPage: Int,
+    onOpenSearch: () -> Unit,
+    navPullState: PullToSearchState
+) {
     val app = App.get()
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -107,6 +113,30 @@ fun PlayerScreen(onBack: () -> Unit, initialPage: Int, onOpenSearch: () -> Unit)
 
     // Long-pressing the album art opens the zoomable viewer (path, title).
     var artworkViewer by remember { mutableStateOf<Pair<String, String>?>(null) }
+
+    // The player-page links push the existing detail screens INTO the
+    // overlay (artist name -> artist page, album name -> album page) so
+    // playback and the queue are untouched and back lands on the player.
+    // detailArtist is the artist page currently open; detailAlbum the
+    // album page (detailAlbumArtist is its artist argument). The two
+    // are INDEPENDENT: an album page opened by the player's album link
+    // has no artist page behind it (back returns straight to the
+    // player), while an album page opened FROM the artist page keeps
+    // detailArtist set (back returns to that artist page). Saveable: a
+    // fold posture change recreates the activity and the detail page
+    // must survive like a nav destination.
+    var detailArtist by rememberSaveable { mutableStateOf<String?>(null) }
+    var detailAlbum by rememberSaveable { mutableStateOf<String?>(null) }
+    var detailAlbumArtist by rememberSaveable { mutableStateOf<String?>(null) }
+    val closeDetail: () -> Unit = {
+        if (detailAlbum != null) {
+            detailAlbum = null
+            detailAlbumArtist = null
+        } else {
+            detailArtist = null
+        }
+    }
+    BackHandler(enabled = detailArtist != null || detailAlbum != null, onBack = closeDetail)
 
     // Born at the drag position when the mini bar birthed us; otherwise
     // at 0 (MainActivity's slide-in handles the entrance).
@@ -168,10 +198,46 @@ fun PlayerScreen(onBack: () -> Unit, initialPage: Int, onOpenSearch: () -> Unit)
                     onShowQueue = { page = 1 },
                     onCollapse = { dismiss() },
                     searchPull = searchPull,
-                    onOpenArtwork = { path, title -> artworkViewer = path to title }
+                    onOpenArtwork = { path, title -> artworkViewer = path to title },
+                    onOpenArtist = {
+                        detailArtist = it
+                        detailAlbum = null
+                        detailAlbumArtist = null
+                    },
+                    onOpenAlbum = { artist, album ->
+                        // From the player's album link: NO artist page
+                        // behind this one.
+                        detailArtist = null
+                        detailAlbum = album
+                        detailAlbumArtist = artist
+                    }
                 )
             }
-            PullSearchPill(searchPull, Modifier.align(Alignment.TopCenter))
+            if (detailArtist == null && detailAlbum == null) {
+                PullSearchPill(searchPull, Modifier.align(Alignment.TopCenter))
+            }
+            val dArtist = detailArtist
+            val dAlbum = detailAlbum
+            if (dAlbum != null) {
+                AlbumDetailScreen(
+                    artist = detailAlbumArtist ?: "",
+                    album = dAlbum,
+                    pullState = navPullState,
+                    onBack = closeDetail
+                )
+            } else if (dArtist != null) {
+                ArtistDetailScreen(
+                    artist = dArtist,
+                    pullState = navPullState,
+                    onBack = closeDetail,
+                    onOpenAlbum = { artist, album ->
+                        // From the artist page: the artist page stays
+                        // behind this album page.
+                        detailAlbum = album
+                        detailAlbumArtist = artist
+                    }
+                )
+            }
         }
         artworkViewer?.let { (path, title) ->
             ArtworkViewerOverlay(path, title, onDismiss = { artworkViewer = null })
@@ -184,7 +250,9 @@ private fun PlayerPane(
     onShowQueue: () -> Unit,
     onCollapse: () -> Unit,
     searchPull: PullToSearchState,
-    onOpenArtwork: (String, String) -> Unit
+    onOpenArtwork: (String, String) -> Unit,
+    onOpenArtist: (String) -> Unit,
+    onOpenAlbum: (String, String) -> Unit
 ) {
     val app = App.get()
     val np by app.player.nowPlaying.collectAsState()
@@ -259,7 +327,10 @@ private fun PlayerPane(
                             .padding(start = 16.dp),
                         verticalArrangement = Arrangement.Center
                     ) {
-                        TrackTitles(now.title, now.artist)
+                        TrackTitles(
+                            now.title, now.artist, now.album, now.albumArtist,
+                            onOpenArtist, onOpenAlbum
+                        )
                         SeekBar(
                             positionMs = position,
                             durationMs = now.durationMs,
@@ -292,7 +363,10 @@ private fun PlayerPane(
                             now.artworkPath?.let { onOpenArtwork(it, now.title) }
                         }
                     )
-                    TrackTitles(now.title, now.artist)
+                    TrackTitles(
+                        now.title, now.artist, now.album, now.albumArtist,
+                        onOpenArtist, onOpenAlbum
+                    )
                     SeekBar(
                         positionMs = position,
                         durationMs = now.durationMs,
@@ -357,7 +431,20 @@ private fun ArtworkPane(
 }
 
 @Composable
-private fun TrackTitles(title: String, artist: String) {
+private fun TrackTitles(
+    title: String,
+    artist: String,
+    album: String,
+    albumArtist: String,
+    onOpenArtist: (String) -> Unit,
+    onOpenAlbum: (String, String) -> Unit
+) {
+    // The artist string ("A feat. B" stays one string) and the album
+    // name are inline links: primary color, tap opens the existing
+    // detail pages. The artist link targets the track's albumArtist
+    // (what the Artists tab groups by), falling back to the artist
+    // field when the tag is missing.
+    val artistTarget = albumArtist.ifBlank { artist }
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
         Text(
             title,
@@ -365,14 +452,58 @@ private fun TrackTitles(title: String, artist: String) {
             overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.titleLarge
         )
-        Text(
-            artist,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (artistTarget.isNotBlank()) {
+                LinkText(
+                    artist,
+                    "Artist link",
+                    Modifier.weight(1f, fill = false)
+                ) { onOpenArtist(artistTarget) }
+            } else {
+                Text(
+                    artist,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+            }
+            if (album.isNotBlank()) {
+                Text(
+                    " • ",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                LinkText(
+                    album,
+                    "Album link",
+                    Modifier.weight(1f, fill = false)
+                ) { onOpenAlbum(artistTarget, album) }
+            }
+        }
     }
+}
+
+@Composable
+private fun LinkText(
+    text: String,
+    desc: String,
+    modifier: Modifier = Modifier,
+    onTap: () -> Unit
+) {
+    Text(
+        text,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        style = MaterialTheme.typography.bodyLarge,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = modifier
+            .clickable(onClick = onTap)
+            // Names the node for uiautomator/accessibility; the text
+            // stays in the desc so screen readers still read the name.
+            .semantics { contentDescription = "$desc: $text" }
+    )
 }
 
 @Composable

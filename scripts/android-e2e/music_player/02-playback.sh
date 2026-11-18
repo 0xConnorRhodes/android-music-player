@@ -95,8 +95,31 @@ e2e_screenshot 06-shade-media-notification
 # avoid dumps while the panel is up: the panel's seek waveform
 # animates continuously while playing, the UI never idles, and
 # uiautomator dumps fail against it. Panel layout on this AOSP image
-# (1080x2400): the Pause button's measured center is ~(926,788).
-adb_e shell input tap 926 788 >/dev/null
+# (1080x2400): the Pause button's measured center is ~(926,788). The
+# tap is verified against the notification's OWN action list in
+# `dumpsys notification` (churn-immune, no UI idle needed) and
+# retried: under system churn the first tap can land while the panel
+# is still expanding and get swallowed (flake seen in full-suite
+# runs; standalone always passed).
+notif_action() { adb_e shell dumpsys notification --noredact 2>/dev/null | grep -aoE '\[1\] "[A-Za-z]+"' | head -1; }
+paused=0
+for i in 1 2 3; do
+    # cmd statusbar expand-notifications can silently no-op (seen on the
+    # pooled AVD); the status-bar swipe is the reliable opener and is
+    # harmless when the panel is already up.
+    adb_e shell cmd statusbar expand-notifications >/dev/null 2>&1 || true
+    sleep 1
+    adb_e shell input swipe 540 40 540 1300 350 >/dev/null
+    sleep 1
+    adb_e shell input tap 926 788 >/dev/null
+    for j in $(seq 5); do
+        [ "$(notif_action)" = '[1] "Play"' ] && { paused=1; break 2; }
+        sleep 1
+    done
+    adb_e shell cmd statusbar collapse >/dev/null 2>&1 || true
+    sleep 1
+done
+[ "$paused" = 1 ] || { echo "FAIL: notification Pause did not pause playback"; exit 1; }
 sleep 1
 e2e_screenshot 07-paused-from-notification
 adb_e shell cmd statusbar collapse >/dev/null
@@ -131,17 +154,54 @@ adb_e shell "rm -f /sdcard/e2e-player-transition.mp4" >/dev/null 2>&1 || true
 adb_e shell screenrecord --time-limit 14 /sdcard/e2e-player-transition.mp4 >/dev/null 2>&1 &
 sleep 1
 # Drag the mini bar up by its own Pause toggle (a node guaranteed to
-# sit on the bar), far enough to birth the drag-linked player.
-read -r bar_x bar_y <<< "$(e2e_node_center "Pause")"
-adb_e shell input swipe "$bar_x" "$bar_y" "$bar_x" 900 700 >/dev/null
-sleep 3
-e2e_wait_text "Repeat one" 15
+# sit on the bar), far enough to birth the drag-linked player. The
+# birth drag can lose the gesture race under system churn - a lost
+# swipe gets handed to the system split-screen gesture, which shrinks
+# the window (seen once in a full-suite run; standalone always
+# passed) - so the attempt is retried, and a persistent miss recovers
+# with a fresh launch (fullscreen window restored, playing state
+# rebuilt) before one last try. Coordinate reads are guarded: right
+# after a spring-back the mini bar can be absent from the dump for a
+# moment, and an empty coordinate pair makes `input swipe` die with
+# exit 255 (which set -e turns into a dead scenario).
+birth_player() {
+    local c
+    c=$(e2e_node_center "Pause" 2>/dev/null) || { sleep 2; return 1; }
+    read -r bar_x bar_y <<< "$c"
+    adb_e shell input swipe "$bar_x" "$bar_y" "$bar_x" 900 700 >/dev/null
+    sleep 3
+}
+born=0
+for i in 1 2 3; do
+    birth_player || { e2e_dump > "$E2E_OUT/birth-retry-$i.xml" || true; continue; }
+    e2e_wait_text "Repeat one" 6 && { born=1; break; }
+    sleep 2
+done
+if [ "$born" != 1 ]; then
+    adb_e shell am force-stop "$PKG"; sleep 1
+    e2e_launch "$PKG/.MainActivity"
+    e2e_wait_text "Playlists" 20
+    e2e_tap_text "Tracks"
+    e2e_scroll_to_text "Alpha Tone"
+    e2e_tap_text "Alpha Tone"
+    e2e_wait_text "Pause" 20
+    birth_player
+    e2e_wait_text "Repeat one" 15 \
+        || { echo "FAIL: player never opened from the mini bar drag"; exit 1; }
+fi
 # Drag the player back down from its title text, past the dismiss
-# distance, so it collapses into the mini player again.
-read -r title_x title_y <<< "$(e2e_node_center "Alpha Tone")"
-adb_e shell input swipe "$title_x" "$title_y" "$title_x" 2100 700 >/dev/null
-sleep 3
-e2e_wait_text "First Album" 15
+# distance, so it collapses into the mini player again (retried for
+# the same churn reason).
+collapsed=0
+for i in 1 2 3; do
+    c=$(e2e_node_center "Alpha Tone" 2>/dev/null) || { sleep 2; continue; }
+    read -r title_x title_y <<< "$c"
+    adb_e shell input swipe "$title_x" "$title_y" "$title_x" 2100 700 >/dev/null
+    sleep 3
+    e2e_wait_text "First Album" 6 && { collapsed=1; break; }
+    sleep 2
+done
+[ "$collapsed" = 1 ] || { echo "FAIL: player never collapsed into the mini player"; exit 1; }
 wait || true
 adb_e pull /sdcard/e2e-player-transition.mp4 "$E2E_OUT/player-transition.mp4" >/dev/null 2>&1 || true
 e2e_screenshot 05-after-drag-cycle

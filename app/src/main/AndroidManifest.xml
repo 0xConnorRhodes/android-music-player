@@ -44,10 +44,15 @@
              Running as an activity puts the app in the foreground, where
              Android grants audio focus (the old push path's spike
              finding); finishes immediately after handing the command to
-             the executor. -->
+             the executor.
+
+             Guarded by the shared signature-level Forge permission
+             (declared in Muse Launcher): only apps signed with the shared
+             Forge certificate can start a command. -->
         <activity
             android:name=".remote.RemoteCommandActivity"
             android:exported="true"
+            android:permission="com.connor.forge.permission.REMOTE_COMMAND"
             android:excludeFromRecents="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar">
             <intent-filter>

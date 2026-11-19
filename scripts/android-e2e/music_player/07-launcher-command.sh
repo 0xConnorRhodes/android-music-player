@@ -7,7 +7,12 @@
 # (same JSON vocabulary the signed push carried) and `command_id`. The
 # old signed UnifiedPush path and its live backend are gone; am start
 # from adb is the stand-in for the launcher's direct start (same
-# startActivity call, same extras).
+# startActivity call, same extras). The activity is guarded by the
+# shared signature-level Forge permission
+# (com.connor.forge.permission.REMOTE_COMMAND, declared in Muse
+# Launcher) since the remote-command hardening, so the stand-in runs as
+# adb ROOT - uid 2000 shell is denied; root is what the same-signature
+# launcher effectively is.
 #
 # Cold path on purpose: the app is force-stopped first, so the intent
 # must wake the process, run the translucent command activity in the
@@ -48,6 +53,9 @@ seed "E2E Artist/First Album/01 - Alpha Tone.mp3" "Alpha Tone" "E2E Artist" "Fir
 seed "E2E Artist/First Album/02 - Beta Tone.mp3" "Beta Tone" "E2E Artist" "First Album" 2 550
 
 # --- cold start via the launcher's intent ----------------------------------
+# Root only now (the shell stand-in needs the permission); the seed files
+# above were pushed as shell so MediaProvider reads them as before.
+adb_e root >/dev/null 2>&1; sleep 2; adb_e wait-for-device
 adb_e shell am force-stop "$PKG"
 sleep 1
 adb_e logcat -c

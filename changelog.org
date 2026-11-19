@@ -1,3 +1,18 @@
+* remote front door guarded by the shared Forge signature permission
+<2026-11-19 Thu>
+
+The v4 remote entry point (.remote.RemoteCommandActivity) was exported
+with no android:permission - anything on the phone could start a play
+command. It now requires com.connor.forge.permission.REMOTE_COMMAND, a
+signature-level permission declared by Muse Launcher (the sender), so
+only apps signed with the shared Forge certificate can start a
+command. No behavior change for the agent: the launcher holds the
+permission and delivery is unchanged (new e2e
+06-launcher-delivery-guarded fires the play command through the
+launcher's own service and asserts the guarded activity accepts the
+start). e2e note: 07-launcher-command's `am start` stand-in now runs
+as adb root - uid 2000 shell is denied by the signature permission.
+
 * v8: player-page artist/album links + fuzzy search (sublime-fuzzy)
 <2026-11-17 Mon>
 

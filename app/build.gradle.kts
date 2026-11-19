@@ -120,6 +120,11 @@ dependencies {
     // fixture files. (Native TagLib has no maintained JVM/Android binding.)
     implementation("net.jthink:jaudiotagger:3.0.1")
 
+    // Search matching + scoring (sublime-fuzzy): the Kotlin Multiplatform
+    // fuzzy matcher behind Android Password Store's search. Resolves its
+    // jvm variant via Gradle module metadata.
+    implementation("com.github.android-password-store:sublime-fuzzy:2.3.4")
+
     // SAF folder access: the library lives behind a user-picked document
     // tree (ACTION_OPEN_DOCUMENT_TREE), with a persisted read grant - the
     // audiobook player pattern.

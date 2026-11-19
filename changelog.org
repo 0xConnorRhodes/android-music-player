@@ -1,3 +1,53 @@
+* v8: player-page artist/album links + fuzzy search (sublime-fuzzy)
+<2026-11-17 Mon>
+
+Two changes in one pass, pinned by the new e2e 10-links-fuzzy-search
+(both pooled AVDs, full behavior sequence per posture, screenshots read
+per state) plus new unit tests.
+
+On the player page the artist string and the album name are now inline
+links under the track title - primary color, the " • " separator muted,
+the combined artist string ("A feat. B" and friends) always ONE link.
+The artist link opens the existing artist detail page for the track's
+albumArtist (what the Artists tab groups by; NowPlaying grew an
+albumArtist field for it, falling back to the artist field when the tag
+is missing) and the album link opens the existing album detail page.
+Both push INTO the player overlay rather than the nav host, so playback
+and the queue are untouched and back - the detail page's arrow or the
+system back gesture - returns straight to the player. The overlay keeps
+an at-most-two-deep stack: an album page opened by the player's album
+link has no artist page behind it, while an album page opened from the
+artist page keeps that page behind it (saveable across fold posture
+changes, like a nav destination).
+
+Search substring matching is replaced by sublime-fuzzy
+(com.github.android-password-store:sublime-fuzzy, Maven Central; the
+jvm variant resolves via Gradle module metadata) for matching AND
+scoring. Query and catalog text are normalized first - lowercase,
+punctuation and spaces stripped on both sides - so "kda" finds K/DA and
+"k/da" finds it identically. All four sections (Songs / Albums /
+Artists / Playlists) rank their own candidates by score, best first,
+catalog order kept within equal scores; songs score best-of-three
+across title, artist and album with no tiers. The logic is pure Kotlin
+(FuzzySearch) and unit-pinned in FuzzySearchTest: normalization,
+match/score behavior, ranking and filtering, the K/DA case.
+
+E2E hardening that the new scenario needed (and two flakes the full
+suite exposed): lib.sh's tap helpers retry their dumps now - an
+animating control (ticking seek slider, spinner) can keep uiautomator
+from idling and one failed dump used to kill a scenario. 02-playback's
+shade Pause tap verifies the pause against the notification's own
+action list in `dumpsys notification` (the shade's animated waveform
+never lets uiautomator idle, so the UI dump path is unusable there) and
+retries both the expand and the tap; its mini-bar birth/collapse drag
+cycle retries too - a lost gesture race hands the swipe to the system
+split-screen gesture and shrinks the window. 08-cold-start's offline
+and online cold-start asserts poll (no-flash guard first, then a
+bounded wait) instead of betting on the first dump landing after the
+activity draws; the empty-note-never-shows property is unchanged.
+09 (and 10) wait for the Albums tab after the standalone-folder-picker
+grant, which is slower than the suite path where 01 already granted.
+
 * v7: player page cleanup - readout gone, artwork viewer, queue wrap-around, previous rewind, header pull-search
 <2026-11-17 Mon>
 

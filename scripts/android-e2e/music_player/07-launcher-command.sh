@@ -52,6 +52,21 @@ seed() { # rel title artist album no freq
 seed "E2E Artist/First Album/01 - Alpha Tone.mp3" "Alpha Tone" "E2E Artist" "First Album" 1 440
 seed "E2E Artist/First Album/02 - Beta Tone.mp3" "Beta Tone" "E2E Artist" "First Album" 2 550
 
+# --- make the command leg self-sufficient -----------------------------------
+# The cold command below needs the library index on disk (a cold process
+# loads it at construction - LibraryStore.loadIndex). A pooled AVD boots
+# pristine (no folder grant, empty index), so grant the folder and let
+# one scan persist the index BEFORE the cold leg; otherwise this only
+# passes in-suite behind 01-library's grant (same dependency 03-search
+# documents).
+e2e_launch "$PKG/.MainActivity"
+e2e_wait_text "Playlists" 30
+e2e_grant_tree_via_picker "Tap to choose the music folder" "Music"
+# the scan persists the library index; confirm via the Tracks tab (the
+# default Playlists tab never lists track titles)
+e2e_tap_text "Tracks"
+e2e_wait_text "Alpha Tone" 60
+
 # --- cold start via the launcher's intent ----------------------------------
 # Root only now (the shell stand-in needs the permission); the seed files
 # above were pushed as shell so MediaProvider reads them as before.
@@ -89,7 +104,7 @@ session_state() { # prints the PlaybackState of the music_player session
 # --- the UI reflects it ------------------------------------------------------
 e2e_launch "$PKG/.MainActivity"
 e2e_wait_text "Playlists" 30
-e2e_grant_tree_via_picker "Tap to choose the music folder" "Music"
+# folder grant happened before the cold leg (self-sufficiency above)
 e2e_wait_text "Pause" 30   # mini player toggle = playing
 e2e_assert_text "Alpha Tone"
 e2e_screenshot 01-cold-intent-playing

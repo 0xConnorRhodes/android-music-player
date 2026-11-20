@@ -1,3 +1,17 @@
+* e2e: 08/09/10 can no longer leak test playlists into production
+<2026-11-20 Thu>
+
+08-cold-start's fixtures (Cold Start Mix, Cloud Arrives) kept landing
+in the production infra-music_player database and syncing to Connor's
+phone: 8 pairs accumulated. 08's cleanup deleted the scratch DB and
+removed the sync-isolation marker but left the fixtures in the AVD's
+local playlist store, and 09/10 (next in the suite, no marker of their
+own) cold-started the app against production and pushed them. 08's
+cleanup now ends with pm clear so nothing survives the run, and 09/10
+write their own per-run e2e_couch_db marker before their first launch,
+same as 01-library. The 16 junk docs already in production were
+tombstoned (deleted=true); only the 5 real playlists remain live.
+
 * remote-command receipt ack, stage trace, and the fast result path
 <2026-11-20 Thu>
 

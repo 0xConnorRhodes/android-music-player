@@ -212,11 +212,18 @@ wait $SR
 adb_e pull /data/local/tmp/coldstart-snapshot.mp4 "$E2E_OUT/coldstart-snapshot.mp4" >/dev/null
 e2e_screenshot 06-snapshot-fallback-recovered
 
-# --- cleanup: scratch DB gone, marker gone ----------------------------------
+# --- cleanup: scratch DB gone, app data gone --------------------------------
 # A database root has no _rev; DELETE is unconditional.
 delcode=$(curl -s -o /dev/null -w '%{http_code}' -u "connor:$(cat "$COUCH_PASS_FILE")" -X DELETE "$COUCH")
 [ "$delcode" = "200" ] || [ "$delcode" = "404" ] || echo "scenario: scratch DB delete returned $delcode (harmless, but tidy up)"
-adb_e shell "run-as $PKG rm -f files/e2e_couch_db" 2>/dev/null || true
-adb_e shell am force-stop "$PKG" >/dev/null 2>&1 || true
+# pm clear, not just removing the marker: the playlists this scenario
+# created (Cold Start Mix, plus Cloud Arrives once the app pulled it)
+# live on in the app's local store, and any later launch without a
+# marker syncs against PRODUCTION and pushes them into Connor's real
+# data. That is how 8 pairs of these fixtures accumulated in
+# infra-music_player by 2026-11-20. Wipe all app data so nothing
+# survives the run; the next scenario re-grants the folder via the
+# picker, same as after 01's pm clear.
+adb_e shell pm clear "$PKG" >/dev/null 2>&1 || true
 
 echo "08-cold-start OK"

@@ -30,6 +30,19 @@ adb_e shell wm size reset >/dev/null 2>&1 || true
 adb_e shell wm density reset >/dev/null 2>&1 || true
 adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
 
+# Sync isolation (01-library's pattern): without a marker the app syncs
+# playlists against PRODUCTION infra-music_player, and a cold start
+# pushes whatever the local store holds. Running right after 08, that
+# is how 08's Cold Start Mix / Cloud Arrives fixtures kept landing in
+# Connor's real data (8 pairs by 2026-11-20; 08 now also pm clears at
+# cleanup, this is the second wall). A unique per-run name names a DB
+# that does not exist: the pull 404s to an empty list and pushes go
+# nowhere. Force-stop first so the next launch is a cold start that
+# actually reads the marker.
+E2E_DB_NAME="infra-music_player_e2e_$(date +%s)"
+adb_e shell am force-stop "$PKG" >/dev/null 2>&1 || true
+adb_e shell "run-as $PKG sh -c 'mkdir -p files && echo $E2E_DB_NAME > files/e2e_couch_db'"
+
 # Seeds: the two First Album tones (same as 02/04), a third tone with a
 # real ReplayGain track gain (the readout-removal probe), and a folder
 # cover so the album art pane has a real image to long-press.

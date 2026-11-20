@@ -1,3 +1,44 @@
+* remote-command receipt ack, stage trace, and the fast result path
+<2026-11-20 Thu>
+
+The v4 remote front door proved only "the agent sent it"; nothing on the
+phone recorded when the command was RECEIVED or where its latency went
+(launcher result docs carry a single updatedAt stamped after execution,
+and a failed result publish vanished silently). Four changes, one
+release:
+
+- Receipt ack: RemoteCommandActivity now writes an `ack:<command_id>`
+  doc (type command_ack: id, action, device, receivedVia, receivedAt,
+  coldStart, processAgeMs) to infra-music_player BEFORE execution, in
+  its own coroutine on the application scope - a slow or failed ack
+  write never delays playback. coldStart=true means the process was
+  woken by this command (App.onCreate < 2 s before the activity).
+- Stage trace: every command carries a CommandTrace - activity_created,
+  executor_started, service_start_ok/failed, controller_ready/timeout,
+  play_called, playing_confirmed/timeout, execution_done, result_built
+  (elapsed ms + epoch start) - embedded in the result doc's `trace`
+  field, mirrored into the on-phone command history and structured
+  RemoteCommand logcat lines. CouchDB write attempts (ack + result PUT)
+  are recorded with attempt number, online-check result, and http code
+  or exception; failed publishes queue the doc WITH that info instead of
+  returning a bare false. flushPending now also runs on every remote
+  command, matching what the protocol doc always claimed (it only ran
+  on app open).
+- Fast result path: brand-new ack/result docs PUT directly (no rev
+  fetch) and self-heal on 409; both writes use a dedicated 3s-connect/
+  5s-read OkHttp client so a stalled network fails fast, queues, and
+  lets the activity finish instead of holding it up to 30s.
+- Duplicate dedupe: executed command ids persist (capped 200). A
+  re-delivery with the same id does NOT execute again - the stored
+  result doc is re-published with a fresh updatedAt and deduped=true,
+  so a caller retry is safe for next/previous/queue edits.
+
+07-launcher-command asserts the ack doc, the trace stages, and cleans
+up both doc ids; docs/muse-launcher-intents.md documents the shapes.
+Muse Launcher (its own release) adds delivery-leg timing
+(receivedAtMs/startActivityAtMs/launchMs) and commandId to intent
+gadget results for the correlation.
+
 * remote front door guarded by the shared Forge signature permission
 <2026-11-19 Thu>
 

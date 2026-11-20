@@ -32,7 +32,13 @@ class SyncEngine(
     private val queue: QueueStore,
     private val player: PlayerConnection,
     private val deviceName: () -> String,
-    private val online: () -> Boolean
+    private val online: () -> Boolean,
+    /** Separate CouchApi for command result/ack docs, built with the
+     *  dedicated short-timeout client (connect 3s, read 5s): a stalled
+     *  network fails fast, queues the doc, and lets the command activity
+     *  finish. Defaults to [api] for tests and anything else that does
+     *  not care. */
+    private val resultApi: CouchApi = api
 ) {
 
     // --- Playlists ---
@@ -179,13 +185,45 @@ class SyncEngine(
 
     // --- Command results ---
 
-    /** One-way publish of a remote-command result doc (the agent polls these
-     *  to learn whether a playback command ran). Best-effort like the rest
-     *  of this engine; the caller queues the doc verbatim when this fails. */
-    suspend fun putResultDoc(doc: JSONObject): Boolean = withContext(Dispatchers.IO) {
-        if (!online()) return@withContext false
-        runCatching { api.putDoc(doc) }.getOrDefault(false)
+    /** What one result/ack-doc publish did, for the command trace and
+     *  the queue failure info: landed verdict, the online-check result,
+     *  and every PUT attempt's outcome. The old path returned a bare
+     *  false and left offline-vs-error guesses to the caller. */
+    data class ResultPut(
+        val landed: Boolean,
+        val online: Boolean,
+        val attempts: List<CouchApi.PutAttempt>,
+    ) {
+        /** Short failure summary for the queue state and logcat. */
+        fun failureInfo(): String {
+            val last = attempts.lastOrNull()
+            return "attempts=${attempts.size} online=$online " + when {
+                last == null -> "no attempt"
+                last.error != null -> last.error
+                last.httpCode != null -> "http=${last.httpCode}"
+                else -> "unknown"
+            }
+        }
     }
+
+    /** One-way publish of a remote-command result or receipt-ack doc
+     *  (the agent polls these to learn whether a playback command ran and
+     *  when it was received). Best-effort like the rest of this engine:
+     *  the caller queues the doc verbatim when this fails, and the
+     *  returned [ResultPut] says exactly what happened. Goes through
+     *  [resultApi] - the short-timeout client - so a stalled network
+     *  cannot hold the command activity open. [knownNew] skips the
+     *  rev-fetch round trip for brand-new docs (CouchApi). */
+    suspend fun putResultDoc(doc: JSONObject, knownNew: Boolean = false): ResultPut =
+        withContext(Dispatchers.IO) {
+            val isOnline = online()
+            if (!isOnline) {
+                return@withContext ResultPut(false, false, emptyList())
+            }
+            val report = runCatching { resultApi.putDocReported(doc, knownNew) }
+                .getOrElse { CouchApi.PutReport(false, listOf(CouchApi.PutAttempt(false, null, it.javaClass.simpleName + ": " + (it.message ?: "no message")))) }
+            ResultPut(report.ok, true, report.attempts)
+        }
 
     companion object {
         fun trackDocId(relPath: String): String = "track:" + Uri.encode(relPath)

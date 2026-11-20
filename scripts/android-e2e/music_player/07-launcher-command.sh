@@ -124,7 +124,24 @@ until curl -s -u "connor:$(cat "$COUCH_PASS_FILE")" "$COUCH/command%3A$COMMAND_I
 done
 curl -s -u "connor:$(cat "$COUCH_PASS_FILE")" "$COUCH/command%3A$COMMAND_ID" \
     | python3 -c 'import json,sys; d=json.load(sys.stdin); print("result doc:", d.get("action"), d.get("status"), d.get("receivedVia"))'
-note "result doc confirmed started (receivedVia=muse_launcher)"
+# v9 latency work: the result carries the stage trace, and the receipt
+# ack (written BEFORE execution, cold process here - force-stopped first)
+# landed under its own ack:<command_id> id.
+RESULT_JSON=$(curl -s -u "connor:$(cat "$COUCH_PASS_FILE")" "$COUCH/command%3A$COMMAND_ID")
+echo "$RESULT_JSON" | python3 -c '
+import json,sys; d=json.load(sys.stdin)
+t=d.get("trace") or {}
+st=t.get("stages") or {}
+assert "activity_created" in st and "execution_done" in st and "playing_confirmed" in st, st
+print("trace stages:", ", ".join(f"{k}={v}ms" for k,v in sorted(st.items(), key=lambda x: x[1])))'
+ACK_JSON=$(curl -s -u "connor:$(cat "$COUCH_PASS_FILE")" "$COUCH/ack%3A$COMMAND_ID")
+echo "$ACK_JSON" | python3 -c '
+import json,sys; d=json.load(sys.stdin)
+assert d.get("type")=="command_ack", d
+assert d.get("coldStart") is True, d
+assert d.get("id") and d.get("action")=="play_track" and d.get("receivedVia")=="muse_launcher", d
+print("ack doc:", d.get("_id"), "coldStart", d.get("coldStart"), "processAgeMs", d.get("processAgeMs"))'
+note "result doc confirmed started (receivedVia=muse_launcher, trace + ack present)"
 
 # transport commands use the same path (constant payload, no CLI needed)
 adb_e shell am force-stop "$PKG"; sleep 1
@@ -142,12 +159,14 @@ done
     || { echo "scenario: pause did not leave PAUSED ($(session_state))" >&2; exit 1; }
 note "cold pause intent -> playback paused"
 
-# --- cleanup: remove the e2e result docs from prod couch ----------------------
+# --- cleanup: remove the e2e result + ack docs from prod couch ----------------
 for id in "$COMMAND_ID" "$COMMAND_ID-pause"; do
-    REV=$(curl -s -u "connor:$(cat "$COUCH_PASS_FILE")" "$COUCH/command%3A$id" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("_rev",""))' 2>/dev/null)
-    if [ -n "$REV" ]; then
-        curl -s -X DELETE -u "connor:$(cat "$COUCH_PASS_FILE")" "$COUCH/command%3A$id?rev=$REV" >/dev/null
-    fi
+    for prefix in "command%3A" "ack%3A"; do
+        REV=$(curl -s -u "connor:$(cat "$COUCH_PASS_FILE")" "$COUCH/$prefix$id" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("_rev",""))' 2>/dev/null)
+        if [ -n "$REV" ]; then
+            curl -s -X DELETE -u "connor:$(cat "$COUCH_PASS_FILE")" "$COUCH/$prefix$id?rev=$REV" >/dev/null
+        fi
+    done
 done
-note "result docs cleaned up"
+note "result + ack docs cleaned up"
 e2e_screenshot 04-paused-after-cycle

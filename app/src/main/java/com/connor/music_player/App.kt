@@ -3,6 +3,7 @@ package com.connor.music_player
 import android.app.Application
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.os.SystemClock
 import com.connor.music_player.data.LibraryStore
 import com.connor.music_player.data.PlaylistStore
 import com.connor.music_player.data.QueueStore
@@ -17,6 +18,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
 
 class App : Application() {
     /** Scope for background work that outlives a screen. */
@@ -35,10 +38,29 @@ class App : Application() {
     lateinit var sync: SyncEngine
         private set
 
+    /** SystemClock.elapsedRealtime() when App.onCreate began. RemoteCommandActivity
+     *  compares its own start against this for the ack doc's cold/warm
+     *  indicator (process woken by the command vs already running). */
+    var startedElapsedMs: Long = 0
+        private set
+
+    /** Connect 3s / read 5s: dedicated to command result + receipt-ack
+     *  writes so a stalled network fails fast, queues the doc, and lets
+     *  the command activity finish instead of holding it up to 30s on
+     *  the shared client's timeouts. Everything else (playlist/catalog/
+     *  now-playing sync) keeps the shared 10s/20s client. */
+    val resultHttpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(3, TimeUnit.SECONDS)
+            .readTimeout(5, TimeUnit.SECONDS)
+            .build()
+    }
+
     private var nowPlayingPublishJob: Job? = null
 
     override fun onCreate() {
         super.onCreate()
+        startedElapsedMs = SystemClock.elapsedRealtime()
         instance = this
 
         // JAudiotagger logs verbosely through java.util.logging; silence it.
@@ -64,7 +86,8 @@ class App : Application() {
             queue = queue,
             player = player,
             deviceName = { settings.deviceName },
-            online = { isOnline() }
+            online = { isOnline() },
+            resultApi = CouchApi(dbName = e2eCouchDbName(this), client = resultHttpClient)
         )
 
         applicationScope.launch {

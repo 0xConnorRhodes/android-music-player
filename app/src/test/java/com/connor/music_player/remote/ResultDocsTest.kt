@@ -46,4 +46,37 @@ class ResultDocsTest {
         val doc = ResultDocs.doc("id2", "pause", "started", "", "d", "t")
         assertFalse(doc.has("reason"))
     }
+
+    @Test
+    fun `trace object rides the doc when present`() {
+        val trace = org.json.JSONObject().put("start", 1L).put("stages", org.json.JSONObject().put("activity_created", 0))
+        val doc = ResultDocs.doc("id3", "play_track", "started", null, "d", "t", trace)
+        assertEquals(trace.toString(), JSONObject(doc.getString("trace")).toString())
+        // and absent when there is none (duplicate re-publishes keep the
+        // original trace verbatim)
+        assertFalse(ResultDocs.doc("id4", "pause", "started", null, "d", "t").has("trace"))
+    }
+
+    @Test
+    fun `ack doc carries receipt fields under ack id`() {
+        val doc = ResultDocs.ackDoc(
+            commandId = "abc123",
+            action = "play_track",
+            device = "Pixel 9 Pro Fold",
+            receivedAtIso = "2026-11-20T10:00:00Z",
+            coldStart = true,
+            processAgeMs = 350,
+        )
+        assertEquals("ack:abc123", doc.getString("_id"))
+        assertEquals("command_ack", doc.getString("type"))
+        assertEquals("abc123", doc.getString("id"))
+        assertEquals("play_track", doc.getString("action"))
+        assertEquals("Pixel 9 Pro Fold", doc.getString("device"))
+        assertEquals("muse_launcher", doc.getString("receivedVia"))
+        assertEquals("2026-11-20T10:00:00Z", doc.getString("receivedAt"))
+        assertTrue(doc.getBoolean("coldStart"))
+        assertEquals(350L, doc.getLong("processAgeMs"))
+        // ack id is distinct from the result doc id
+        assertTrue(ResultDocs.ackDocId("abc123") != ResultDocs.docId("abc123"))
+    }
 }

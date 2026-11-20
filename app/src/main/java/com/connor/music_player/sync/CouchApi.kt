@@ -73,30 +73,77 @@ class CouchApi(
 
     fun getDoc(id: String): JSONObject? = getDocs(listOf(id))[id]
 
+    /** Outcome of one PUT request. [httpCode] set when a response came
+     *  back, [error] carries the exception class/message otherwise. The
+     *  elapsed start/end feed the command trace (same elapsedRealtime
+     *  base as CommandTrace). */
+    data class PutAttempt(
+        val ok: Boolean,
+        val httpCode: Int?,
+        val error: String?,
+        val startElapsedMs: Long = 0,
+        val endElapsedMs: Long = 0,
+    )
+
+    /** Aggregated putDocReported result. */
+    data class PutReport(val ok: Boolean, val attempts: List<PutAttempt>)
+
     /**
      * PUT a document, fetching its current _rev first (via _all_docs) and
      * retrying once on a 409. Returns true on success.
      */
-    fun putDoc(doc: JSONObject): Boolean {
+    fun putDoc(doc: JSONObject): Boolean = putDocReported(doc).ok
+
+    /**
+     * PUT with per-attempt reporting for the command trace.
+     *
+     * [knownNew]: the caller guarantees (or is willing to bet) the doc is
+     * brand-new, so the rev-fetch round trip is SKIPPED and the PUT goes
+     * out directly - one round trip instead of the old two to four. On a
+     * 409 the rev is fetched and the PUT retried (bounded), so a wrong
+     * bet only costs what the old path always cost.
+     */
+    fun putDocReported(doc: JSONObject, knownNew: Boolean = false): PutReport {
         val id = doc.getString("_id")
-        var attempt = 0
-        while (attempt < 2) {
-            attempt++
-            val existing = getDoc(id)
-            val body = JSONObject(doc.toString())
-            if (existing != null) body.put("_rev", existing.getString("_rev"))
-            val encodedId = URLEncoder.encode(id, "UTF-8").replace("+", "%20")
-            val req = Request.Builder()
-                .url("$base/$encodedId")
-                .header("Authorization", auth)
-                .put(body.toString().toRequestBody(jsonType))
-                .build()
-            client.newCall(req).execute().use { resp ->
-                if (resp.isSuccessful) return true
-                if (resp.code != 409) return false
+        val body = JSONObject(doc.toString())
+        val attempts = mutableListOf<PutAttempt>()
+        var firstAttempt = true
+        // Upper bound: direct PUT + (rev fetch + retry) x2 for races.
+        repeat(3) {
+            if (knownNew && firstAttempt) {
+                // bet on a fresh doc: no GET first
+            } else {
+                val existing = runCatching { getDoc(id) }.getOrNull()
+                if (existing != null) body.put("_rev", existing.getString("_rev"))
             }
+            firstAttempt = false
+            val attempt = executePut(id, body)
+            attempts.add(attempt)
+            if (attempt.ok) return PutReport(true, attempts)
+            if (attempt.httpCode != 409) return PutReport(false, attempts)
         }
-        return false
+        return PutReport(false, attempts)
+    }
+
+    private fun executePut(id: String, doc: JSONObject): PutAttempt {
+        val encodedId = URLEncoder.encode(id, "UTF-8").replace("+", "%20")
+        val req = Request.Builder()
+            .url("$base/$encodedId")
+            .header("Authorization", auth)
+            .put(doc.toString().toRequestBody(jsonType))
+            .build()
+        val start = android.os.SystemClock.elapsedRealtime()
+        return try {
+            client.newCall(req).execute().use { resp ->
+                PutAttempt(resp.isSuccessful, resp.code, null, start, android.os.SystemClock.elapsedRealtime())
+            }
+        } catch (e: Exception) {
+            PutAttempt(
+                false, null,
+                e.javaClass.simpleName + ": " + (e.message ?: "no message"),
+                start, android.os.SystemClock.elapsedRealtime(),
+            )
+        }
     }
 
     /**

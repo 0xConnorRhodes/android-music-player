@@ -242,7 +242,9 @@ burst_frame_from_record() { # MP4 BASELINE_PNG CX CY OUT_PNG -> prints the
     # covers the whole animation window frame by frame).
     local mp4="$1" base="$2" cx="$3" cy="$4" out="$5" d f
     d=$(mktemp -d)
-    ffmpeg -v error -y -ss 0.5 -t 2.0 -i "$mp4" -vf fps=20 "$d/f_%03d.png" || { rm -rf "$d"; return 1; }
+    # -pix_fmt rgba: default ffmpeg png output is 24-bit (colortype 2)
+    # and the burst_darkens decoder expects 8-bit rgba (colortype 6).
+    ffmpeg -v error -y -ss 0.5 -t 2.0 -i "$mp4" -vf fps=20 -pix_fmt rgba "$d/f_%03d.png" || { rm -rf "$d"; return 1; }
     for f in "$d"/f_*.png; do
         if [ -f "$f" ] && burst_darkens "$base" "$f" "$cx" "$cy"; then
             cp "$f" "$out"

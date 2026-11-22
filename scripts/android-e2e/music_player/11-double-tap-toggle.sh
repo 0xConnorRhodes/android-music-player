@@ -153,17 +153,106 @@ art_center() { # -> "cx cy" from one dump; rc 1 (message on stderr) when missing
 }
 
 burst_darkens() { # BASELINE_PNG SHOT_PNG CX CY -> rc 0 when the burst
-    # circle darkens the sample point (60% black overlay, big margin over
-    # codec noise; catches the 88dp circle at 0.72..1.18 scale).
-    local a b
-    a=$(e2e_pixel_rgb "$1" "$3" "$4") || return 1
-    b=$(e2e_pixel_rgb "$2" "$3" "$4") || return 1
-    python3 - "$a" "$b" <<'PYEOF'
-import sys
-base = sum(int(v) for v in sys.argv[1].split())
-burst = sum(int(v) for v in sys.argv[2].split())
-sys.exit(0 if base - burst > 120 else 3)
+    # circle darkens a ring around the art center. The 60% black overlay
+    # drops each sampled patch to ~40% of its value; the MEDIAN of 8 ring
+    # points (offsets 60..88px from center - inside the 88dp circle at
+    # every pooled-AVD density, outside the 44dp glyph at the exact
+    # center) dodges single dark art regions and codec noise. Threshold
+    # 80 is far under the expected ~150-300 drop on the colorful fixture.
+    python3 /dev/stdin "$1" "$2" "$3" "$4" <<'PYEOF'
+import struct, sys, zlib
+
+def decode(path):
+    data = open(path, "rb").read()
+    assert data[:8] == b"\x89PNG\r\n\x1a\n", "not a png"
+    pos, idat = 8, b""
+    while pos < len(data):
+        (ln,) = struct.unpack(">I", data[pos:pos + 4])
+        typ, chunk = data[pos + 4:pos + 8], data[pos + 8:pos + 8 + ln]
+        pos += 12 + ln
+        if typ == b"IHDR":
+            w, h, depth, ctype = struct.unpack(">IIBB", chunk[:10])
+            assert depth == 8 and ctype == 6, "expect 8-bit rgba"
+        elif typ == b"IDAT":
+            idat += chunk
+        elif typ == b"IEND":
+            break
+    raw = zlib.decompress(idat)
+    stride = w * 4
+    prev = bytearray(stride)
+    p = 0
+    rows = []
+    for yy in range(h):
+        f = raw[p]; p += 1
+        line = bytearray(raw[p:p + stride]); p += stride
+        if f == 1:
+            for i in range(4, stride):
+                line[i] = (line[i] + line[i - 4]) & 0xFF
+        elif f == 2:
+            for i in range(stride):
+                line[i] = (line[i] + prev[i]) & 0xFF
+        elif f == 3:
+            for i in range(stride):
+                a = line[i - 4] if i >= 4 else 0
+                line[i] = (line[i] + ((a + prev[i]) >> 1)) & 0xFF
+        elif f == 4:
+            for i in range(stride):
+                a = line[i - 4] if i >= 4 else 0
+                c = prev[i - 4] if i >= 4 else 0
+                b = prev[i]
+                pa, pb, pc = abs(b - c), abs(a - c), abs(a + b - 2 * c)
+                pr = a if (pa <= pb and pa <= pc) else (b if pb <= pc else c)
+                line[i] = (line[i] + pr) & 0xFF
+        prev = line
+        rows.append(line)
+    return w, h, rows
+
+def patch(rows, x, y):
+    vals = []
+    for dy in (-1, 0, 1):
+        line = rows[y + dy]
+        for dx in (-1, 0, 1):
+            xx = x + dx
+            vals.append(line[xx * 4] + line[xx * 4 + 1] + line[xx * 4 + 2])
+    vals.sort()
+    return vals[4]
+
+bx, by = int(sys.argv[3]), int(sys.argv[4])
+offsets = [(-85, 0), (85, 0), (0, -85), (0, 85), (-60, -60), (60, -60), (-60, 60), (60, 60)]
+
+def medians(path):
+    w, h, rows = decode(path)
+    out = []
+    for dx, dy in offsets:
+        px = min(max(bx + dx, 2), w - 3)
+        py = min(max(by + dy, 2), h - 3)
+        out.append(patch(rows, px, py))
+    out.sort()
+    return out[4]
+
+base = medians(sys.argv[1])
+shot = medians(sys.argv[2])
+sys.exit(0 if base - shot > 80 else 3)
 PYEOF
+}
+
+burst_frame_from_record() { # MP4 BASELINE_PNG CX CY OUT_PNG -> prints the
+    # first frame path whose center ring darkens vs the baseline (the
+    # burst circle is transient; screencap races it, a screenrecord
+    # covers the whole animation window frame by frame).
+    local mp4="$1" base="$2" cx="$3" cy="$4" out="$5" d f
+    d=$(mktemp -d)
+    ffmpeg -v error -y -ss 0.5 -t 2.0 -i "$mp4" -vf fps=20 "$d/f_%03d.png" || { rm -rf "$d"; return 1; }
+    for f in "$d"/f_*.png; do
+        if [ -f "$f" ] && burst_darkens "$base" "$f" "$cx" "$cy"; then
+            cp "$f" "$out"
+            rm -rf "$d"
+            echo "$out"
+            return 0
+        fi
+    done
+    rm -rf "$d"
+    return 1
 }
 
 dtap_art() { # CX CY - one exact-timing double tap (MT dtap, blocking)
@@ -191,8 +280,8 @@ open_player_page() {
 # baseline -> double tap (burst evidence) -> single tap no-op ->
 # long-press viewer -> double tap back.
 dtap_leg() { # TAG HWC_DISPLAY
-    local tag="$1" hwc="$2" cx cy s other attempt
-    local burst_caught=0 ok=0
+    local tag="$1" hwc="$2" cx cy s other attempt ac fr mp4out
+    local ok=0 rec_pid
     s=$(play_state_now)
     if [ -z "$s" ]; then echo "FAIL: player page not open (no Pause/Play desc)"; exit 1; fi
     player_page_open || { echo "FAIL: repeat control missing - not the player page"; exit 1; }
@@ -203,31 +292,45 @@ dtap_leg() { # TAG HWC_DISPLAY
     other=$(other_of "$s")
     note "$tag: start=$s art_center=($cx,$cy) session=$(session_state)"
 
-    # --- double tap toggles play/pause (retry x3, burst shot each try) ---
+    # --- double tap toggles play/pause; screenrecord catches the burst
+    # (screencap races the 450ms animation and loses under swiftshader
+    # load - see the attempt-1 run: every pre-dtap frame) ---
     for attempt in 1 2 3; do
-        adb_e shell "$MT_SH dtap $cx $cy 60 80 60" &
-        local dtap_pid=$!
-        sleep 0.15
-        shot "$hwc" "$tag-01-burst-attempt$attempt"
-        wait "$dtap_pid" || true
-        if wait_play_state "$other" 10; then
-            ok=1
-            if burst_darkens "$E2E_OUT/$tag-00-baseline-$s.png" \
-                             "$E2E_OUT/$tag-01-burst-attempt$attempt.png" "$cx" "$((cy + 80))"; then
-                burst_caught=1
-                note "$tag: burst captured in attempt $attempt"
-                break
-            fi
-            note "$tag: toggle OK, burst not in attempt $attempt shot; toggling back to retry"
-            dtap_art "$cx" "$cy"
-            wait_play_state "$s" 10 || { echo "FAIL: re-toggle back failed"; exit 1; }
-            sleep 1
-        else
+        adb_e shell "screenrecord --time-limit 6 /sdcard/e2e_burst.mp4" &
+        rec_pid=$!
+        sleep 0.8
+        dtap_art "$cx" "$cy"
+        if ! wait_play_state "$other" 10; then
             note "$tag: attempt $attempt double tap did not toggle; retrying"
+            wait "$rec_pid" || true
             sleep 1
+            continue
         fi
+        wait "$rec_pid" || true
+        mp4out="$E2E_OUT/$tag-01-burst-attempt$attempt.mp4"
+        if adb_e pull /sdcard/e2e_burst.mp4 "$mp4out" >/dev/null 2>&1; then
+            fr=$(burst_frame_from_record "$mp4out" "$E2E_OUT/$tag-00-baseline-$s.png" "$cx" "$cy" "$E2E_OUT/$tag-01-burst-caught.png") || fr=""
+        else
+            note "$tag: screenrecord failed (attempt $attempt)"
+            fr=""
+        fi
+        if [ -n "$fr" ]; then
+            ok=1
+            note "$tag: burst captured in attempt $attempt ($fr)"
+            break
+        fi
+        note "$tag: toggle OK, burst not in attempt $attempt record; toggling back to retry"
+        dtap_art "$cx" "$cy"
+        wait_play_state "$s" 10 || { echo "FAIL: re-toggle back failed"; exit 1; }
+        sleep 1
     done
     [ "$ok" = 1 ] || { echo "FAIL: double tap never toggled play/pause"; exit 1; }
+    # The retry loop toggles back between attempts - land on 'other'
+    # for the rest of the leg.
+    if [ "$(play_state_now)" != "$other" ]; then
+        dtap_art "$cx" "$cy"
+        wait_play_state "$other" 10 || { echo "FAIL: final toggle to '$other' failed"; exit 1; }
+    fi
     note "$tag: after dtap state=$(play_state_now) session=$(session_state)"
 
     # --- single tap stays a no-op (2s > double-tap window) ---
@@ -259,10 +362,7 @@ dtap_leg() { # TAG HWC_DISPLAY
     wait_play_state "$s" 10 || { echo "FAIL: double tap back to '$s' failed"; exit 1; }
     shot "$hwc" "$tag-03-back-$s"
     e2e_assert_status_bar_legible "$E2E_OUT/$tag-03-back-$s.png" "$tag-back-$s"
-    note "$tag: toggled back to $s; burst_captured=$burst_caught"
-    if [ "$burst_caught" = 0 ]; then
-        note "WARN: burst never darkened the sample pixel (shot timing); toggle proven by dumps"
-    fi
+    note "$tag: toggled back to $s"
     return 0
 }
 

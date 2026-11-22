@@ -122,12 +122,17 @@ play_state_now() { # -> "playing" | "paused" | "" ("" = not on player page)
     return 0
 }
 
-session_state() { # -> MediaSession PlaybackState number ("3" playing,
-    # "2" paused) or "" when the dump format is unparseable. awk only: a
-    # grep|head pipe SIGPIPEs under pipefail (e2e-pipefail-grep-q-sigpipe).
+session_state() { # -> the app session's PlaybackState number ("3"
+    # playing, "2" paused) or "" when the dump format is unparseable.
+    # The number sits in the state NAME's parens on this image
+    # (state=PlaybackState {state=PLAYING(3), ...}); the app's session
+    # block is keyed by package=com.connor.music_player (other stacks'
+    # stale ERROR sessions share the dump). awk only: a grep|head pipe
+    # SIGPIPEs under pipefail (e2e-pipefail-grep-q-sigpipe).
     adb_e shell dumpsys media_session 2>/dev/null | awk '
-        /state=PlaybackState/ {
-            if (match($0, /state=[0-9]+/)) print substr($0, RSTART+6, RLENGTH-6)
+        /package=com.connor.music_player/ { inapp=1; next }
+        inapp && /state=PlaybackState/ {
+            if (match($0, /\([0-9]+\)/)) print substr($0, RSTART+1, RLENGTH-2)
             exit
         }'
     return 0

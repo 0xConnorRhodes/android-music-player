@@ -77,23 +77,43 @@ IS_FOLD=false
 case "$AVD_NAME" in *fold*) IS_FOLD=true ;; esac
 note "avd=$AVD_NAME fold=$IS_FOLD"
 
-# --- display-aware screenshots (04's shot; fold AVDs expose two displays,
-# plain screencap grabs a stale/black display 0 while folded) ---
-shot() { # HWC_DISPLAY_INDEX NAME
-    if ! $IS_FOLD; then e2e_screenshot "$2"; return 0; fi
-    local hwc="$1" id out ids
+# --- display-aware screenshots + records (fold AVDs expose two displays;
+# plain screencap/screenrecord hit a stale/black display 0 while folded) ---
+display_id_for_hwc() { # HWC_DISPLAY_INDEX -> 64-bit display id
+    local hwc="$1" ids id
     ids=$(adb_e shell dumpsys SurfaceFlinger --display-id 2>/dev/null | tr -d '\r')
     id=$(printf '%s' "$ids" | grep "(HWC display $hwc)" | grep -oE 'Display [0-9]+' | awk '{print $2}' | head -1)
     if [ -z "$id" ]; then
         echo "scenario(dtap): no display id for HWC display $hwc" >&2
         return 1
     fi
+    echo "$id"
+    return 0
+}
+
+shot() { # HWC_DISPLAY_INDEX NAME
+    if ! $IS_FOLD; then e2e_screenshot "$2"; return 0; fi
+    local hwc="$1" id out
+    id=$(display_id_for_hwc "$hwc") || return 1
     out="$E2E_OUT/$2.png"
     adb_e shell "screencap -d $id -p /sdcard/e2e_shot.png"
     adb_e pull /sdcard/e2e_shot.png "$out" >/dev/null
     adb_e shell rm -f /sdcard/e2e_shot.png >/dev/null
     head -c 8 "$out" | od -An -tx1 | grep -q "89 50 4e 47" || note "WARN: $out is not a PNG"
     note "screenshot: $out"
+    return 0
+}
+
+record_display() { # HWC_DISPLAY_INDEX - background a 6s screenrecord on
+    # the display the app is on (--display: the folded cover is NOT the
+    # default display; the default records the dead inner panel)
+    if ! $IS_FOLD; then
+        adb_e shell "screenrecord --time-limit 6 /sdcard/e2e_burst.mp4" &
+        return 0
+    fi
+    local id
+    id=$(display_id_for_hwc "$1") || return 1
+    adb_e shell "screenrecord --display $id --time-limit 6 /sdcard/e2e_burst.mp4" &
     return 0
 }
 
@@ -325,7 +345,7 @@ dtap_leg() { # TAG HWC_DISPLAY
     # (screencap races the 450ms animation and loses under swiftshader
     # load - see the attempt-1 run: every pre-dtap frame) ---
     for attempt in 1 2 3; do
-        adb_e shell "screenrecord --time-limit 6 /sdcard/e2e_burst.mp4" &
+        record_display "$hwc" || { echo "FAIL: no display id for record"; exit 1; }
         rec_pid=$!
         sleep 0.8
         dtap_art "$cx" "$cy"

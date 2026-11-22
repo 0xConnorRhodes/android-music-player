@@ -50,6 +50,14 @@ if ! adb_e shell "test -f '/sdcard/Music/E2E Artist/First Album/01 - Alpha Tone.
     seed "E2E Artist/First Album/01 - Alpha Tone.mp3" "Alpha Tone" "E2E Artist" "First Album" 1 440
     seed "E2E Artist/First Album/02 - Beta Tone.mp3" "Beta Tone" "E2E Artist" "First Album" 2 550
 fi
+# The album art pane (and its gestures) only exist when the track has
+# artwork: a cover.jpg in the album folder is what the scanner picks up
+# (09-player-changes' fixture). Seeded separately from the mp3s so a
+# kept emulator that already has the tones but no cover gets the cover.
+if ! adb_e shell "test -f '/sdcard/Music/E2E Artist/First Album/cover.jpg'"; then
+    ffmpeg -v error -y -f lavfi -i testsrc2=size=512x512 -frames:v 1 /tmp/e2e-cover.jpg
+    adb_e push /tmp/e2e-cover.jpg "/sdcard/Music/E2E Artist/First Album/cover.jpg" >/dev/null
+fi
 
 # --- build + push the double-tap injector (movie_player's MT.java) ---
 build_mt() {
@@ -136,11 +144,12 @@ wait_play_state() { # EXPECTED [TIMEOUT_S] -> rc 1 if never reached
     return 1
 }
 
-art_center() { # -> "cx cy" from one dump
+art_center() { # -> "cx cy" from one dump; rc 1 (message on stderr) when missing
     local b
-    b=$(e2e_node_bounds "Album art") || { echo "FAIL: Album art node not in dump"; exit 1; }
+    b=$(e2e_node_bounds "Album art") || { echo "Album art node not in dump" >&2; return 1; }
     set -- $b
     echo "$(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 ))"
+    return 0
 }
 
 burst_darkens() { # BASELINE_PNG SHOT_PNG CX CY -> rc 0 when the burst
@@ -189,7 +198,8 @@ dtap_leg() { # TAG HWC_DISPLAY
     player_page_open || { echo "FAIL: repeat control missing - not the player page"; exit 1; }
     shot "$hwc" "$tag-00-baseline-$s"
     e2e_assert_status_bar_legible "$E2E_OUT/$tag-00-baseline-$s.png" "$tag-baseline-$s"
-    read cx cy < <(art_center)
+    ac=$(art_center) || { echo "FAIL: album art node not in dump"; exit 1; }
+    read cx cy <<<"$ac"
     other=$(other_of "$s")
     note "$tag: start=$s art_center=($cx,$cy) session=$(session_state)"
 
@@ -286,7 +296,8 @@ if $IS_FOLD; then
     unfold_device
     open_player_page
     st=$(play_state_now)
-    dtap_art $(art_center)
+    ac=$(art_center) || { echo "FAIL: album art node missing after posture cycle"; exit 1; }
+    dtap_art $ac
     wait_play_state "$(other_of "$st")" 10 || { echo "FAIL: post-cycle dtap failed"; exit 1; }
     shot 0 "03-unfold-again-$(play_state_now)"
 else
@@ -297,7 +308,8 @@ else
     posture_reset
     open_player_page
     st=$(play_state_now)
-    dtap_art $(art_center)
+    ac=$(art_center) || { echo "FAIL: album art node missing after posture cycle"; exit 1; }
+    dtap_art $ac
     wait_play_state "$(other_of "$st")" 10 || { echo "FAIL: post-cycle dtap failed"; exit 1; }
     shot 0 "03-fold-again-$(play_state_now)"
 fi

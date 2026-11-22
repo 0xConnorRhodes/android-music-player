@@ -1,3 +1,39 @@
+* v11: double-tap the album art toggles play/pause (podcasts-style burst) + bottom-controls spacing bump (provisional)
+<2026-11-22 Sat>
+
+Two changes in one release.
+
+Double-tapping the album art on the player page now toggles play/pause
+with the podcasts player's play/pause burst, mirrored line-for-line
+from the podcasts CoverWithPlayPauseBurst: an 88dp 60%-black circle
+pops from the art's center (0.72→1.18 scale, 450ms FastOutSlowIn)
+while the shared avd_pause_to_play glyph morphs inside it (44dp white,
+400ms fade from 140ms), pointerInput keyed on the playing state so the
+glyph direction follows the pre-toggle state, exactly as podcasts does
+it. The art pane already had long-press → zoomable viewer (v7); both
+live on one detectTapGestures so a lone tap stays a no-op and no
+gesture swallows another (the pane has no single-tap handler, so
+nothing gets delayed either). ArtworkPane gained playing + onPlayPause
+params; the compose animation-graphics dependency was added for the
+AVD painter.
+
+Tests: ArtworkPaneGesturesTest (Robolectric compose UI, rung 1) pins
+double-tap toggles / long-press viewer / single-tap no-op; new e2e
+11-double-tap-toggle runs both pooled AVDs (phone + real fold/unfold
+postures), injects the double tap with movie_player's MT.java dtap
+(exact press/gap timing inside Compose's 300ms window - two spawned
+`input tap`s are too slow), asserts the desc flip plus the
+MediaSession PlaybackState flip, pixel-verifies the burst (the 60%
+black circle measurably darkens a point under it vs the baseline
+screenshot), and re-checks single-tap no-op + long-press viewer in
+every posture.
+
+The stacked player page's bottom breathing room under the transport
+row went 12dp → 24dp (the row sat too close to the screen's bottom
+edge). PROVISIONAL: pending Connor's sign-off on the screenshot in
+/server/phone/sync/data/music-player-bottom-controls/. The side-by-side
+pane keeps 12dp (its controls are centered, not at the edge).
+
 * e2e: 08/09/10 can no longer leak test playlists into production
 <2026-11-20 Thu>
 

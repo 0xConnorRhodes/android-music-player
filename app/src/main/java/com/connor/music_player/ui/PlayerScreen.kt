@@ -1,10 +1,16 @@
 package com.connor.music_player.ui
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.graphics.ExperimentalAnimationGraphicsApi
+import androidx.compose.animation.graphics.res.animatedVectorResource
+import androidx.compose.animation.graphics.res.rememberAnimatedVectorPainter
+import androidx.compose.animation.graphics.vector.AnimatedImageVector
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -54,6 +60,7 @@ import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -66,6 +73,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
@@ -76,6 +84,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
 import com.connor.music_player.App
+import com.connor.music_player.R
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.min
 
@@ -316,6 +326,8 @@ private fun PlayerPane(
                         now.artworkPath,
                         now.title,
                         Modifier.weight(1f).fillMaxHeight(),
+                        playing = now.isPlaying,
+                        onPlayPause = { app.player.togglePlayPause() },
                         onLongPress = {
                             now.artworkPath?.let { onOpenArtwork(it, now.title) }
                         }
@@ -359,6 +371,8 @@ private fun PlayerPane(
                         now.artworkPath,
                         now.title,
                         Modifier.weight(1f).fillMaxWidth(),
+                        playing = now.isPlaying,
+                        onPlayPause = { app.player.togglePlayPause() },
                         onLongPress = {
                             now.artworkPath?.let { onOpenArtwork(it, now.title) }
                         }
@@ -384,20 +398,76 @@ private fun PlayerPane(
                         onCycleRepeat = { app.player.cycleRepeatMode() },
                         onToggleShuffle = { app.player.setShuffle(!shuffle) }
                     )
-                    Spacer(Modifier.height(12.dp))
+                    // Bottom breathing room under the transport row
+                    // (PROVISIONAL, v11: 12->24dp, pending Connor's
+                    // sign-off on a screenshot - the row sat too close
+                    // to the screen's bottom edge). The side-by-side
+                    // pane keeps 12dp; its controls are centered, not
+                    // at the edge.
+                    Spacer(Modifier.height(24.dp))
                 }
             }
         }
     }
 }
 
+/**
+ * The player-page album art pane. Gestures (only with artwork present):
+ * double-tap toggles play/pause with the podcasts player's play/pause
+ * burst - a dark circle pops from the center while a pause/play glyph
+ * morphs inside it (the shared avd_pause_to_play animated vector) - and
+ * long-press opens the zoomable artwork viewer. A lone tap is a no-op;
+ * detectTapGestures disambiguates the three, so neither gesture delays
+ * or swallows another.
+ */
+@OptIn(ExperimentalAnimationGraphicsApi::class)
 @Composable
-private fun ArtworkPane(
+internal fun ArtworkPane(
     artworkPath: String?,
     title: String,
     modifier: Modifier,
+    playing: Boolean,
+    onPlayPause: () -> Unit,
     onLongPress: () -> Unit
 ) {
+    // The play/pause burst, mirrored from the podcasts player's
+    // CoverWithPlayPauseBurst (same sizes, colors, specs, glyph AVD):
+    // burstKey fires the animation, burstShowsPause remembers whether
+    // the tap PAUSED (pre-toggle playing state). pointerInput is keyed
+    // on `playing` for the same reason podcasts keys it: the
+    // onDoubleTap closure must see the current state to pick the glyph
+    // direction.
+    var burstKey by remember { mutableIntStateOf(0) }
+    var burstShowsPause by remember { mutableStateOf(false) }
+    val overlayAlpha = remember { Animatable(0f) }
+    val overlayScale = remember { Animatable(0.75f) }
+
+    LaunchedEffect(burstKey) {
+        if (burstKey == 0) return@LaunchedEffect
+        overlayAlpha.snapTo(0.95f)
+        overlayScale.snapTo(0.72f)
+        coroutineScope {
+            val scaleAnim = launch {
+                overlayScale.animateTo(
+                    targetValue = 1.18f,
+                    animationSpec = tween(durationMillis = 450, easing = FastOutSlowInEasing)
+                )
+            }
+            val fadeAnim = launch {
+                overlayAlpha.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(
+                        durationMillis = 400,
+                        delayMillis = 140,
+                        easing = FastOutLinearInEasing
+                    )
+                )
+            }
+            scaleAnim.join()
+            fadeAnim.join()
+        }
+    }
+
     Box(
         modifier = modifier
             .clipToBounds()
@@ -407,10 +477,18 @@ private fun ArtworkPane(
                 } else {
                     Modifier
                         // Names the node for uiautomator/accessibility; the
-                        // long-press opens the zoomable artwork viewer.
+                        // long-press opens the zoomable artwork viewer, the
+                        // double-tap fires the play/pause burst above.
                         .semantics { contentDescription = "Album art" }
-                        .pointerInput(Unit) {
-                            detectTapGestures(onLongPress = { onLongPress() })
+                        .pointerInput(playing) {
+                            detectTapGestures(
+                                onDoubleTap = {
+                                    burstShowsPause = playing
+                                    burstKey += 1
+                                    onPlayPause()
+                                },
+                                onLongPress = { onLongPress() }
+                            )
                         }
                 }
             ),
@@ -426,6 +504,33 @@ private fun ArtworkPane(
                     modifier = Modifier.size(size)
                 )
             }
+        }
+        // The burst circle + morphing glyph. The pane centers the art, so
+        // the pane center is the art center; 88dp circle / 44dp glyph /
+        // 60% black - podcasts' exact values. Alpha 0 until a double-tap.
+        Box(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .size(88.dp)
+                .graphicsLayer {
+                    alpha = overlayAlpha.value
+                    scaleX = overlayScale.value
+                    scaleY = overlayScale.value
+                }
+                .background(Color(0x99000000), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                modifier = Modifier.size(44.dp),
+                painter = rememberAnimatedVectorPainter(
+                    animatedImageVector = AnimatedImageVector.animatedVectorResource(
+                        id = R.drawable.avd_pause_to_play
+                    ),
+                    atEnd = !burstShowsPause
+                ),
+                contentDescription = null,
+                tint = Color.White
+            )
         }
     }
 }

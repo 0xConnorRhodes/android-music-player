@@ -1,3 +1,15 @@
+* Cold-start gardening: library index and queue loads move off the constructor
+<2026-11-26 Thu>
+
+LibraryStore parsed library-index.json in its init block and
+QueueStore parsed queue.json in its state initializer, both on the
+caller's thread. The index now loads on Dispatchers.IO into the
+tracks StateFlow. The queue loads on a background thread and merges
+(Podcasts pattern): a mutation that lands before the load wins, and
+persist is gated until the load lands so the empty initial state can
+never overwrite the saved queue. Found by the new run-checks
+cold-start check.
+
 * v12: Add-to-playlist sheet: "New playlist" can no longer be pushed off screen
 <2026-11-26 Thu>
 

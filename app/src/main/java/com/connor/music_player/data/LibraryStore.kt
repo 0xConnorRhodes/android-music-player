@@ -4,9 +4,12 @@ import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.documentfile.provider.DocumentFile
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import java.io.File
@@ -54,7 +57,13 @@ class LibraryStore(private val context: Context) {
     private val artDir: File get() = File(context.filesDir, "art").apply { mkdirs() }
 
     init {
-        loadIndex()?.let { _tracks.value = it }
+        // Background index load (cold-start gardening, Podcasts pattern):
+        // the constructor used to read + parse library-index.json on the
+        // caller's thread during startup. Tracks land in the StateFlow
+        // when the parse does; the UI already renders from the flow.
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            loadIndex()?.let { _tracks.value = it }
+        }
     }
 
     fun track(relPath: String): Track? = _tracks.value.firstOrNull { it.relPath == relPath }

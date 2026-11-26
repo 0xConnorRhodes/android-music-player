@@ -22,8 +22,29 @@ class QueueStore(context: Context) {
         val context: QueueContext? = null
     )
 
-    private val _state = MutableStateFlow(load())
+    private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state
+
+    // Background load + merge (cold-start gardening, Podcasts pattern):
+    // the constructor used to read + parse queue.json on the caller's
+    // thread. The disk state is adopted when it lands UNLESS a mutation
+    // already landed first (early writes win), and persist() is a no-op
+    // until the load lands, so a pre-load write can never serialize the
+    // empty initial state over the saved queue.
+    private val loadLock = Any()
+    @Volatile private var loaded = false
+    @Volatile private var mutated = false
+
+    init {
+        Thread {
+            val disk = load()
+            synchronized(loadLock) {
+                if (!mutated) _state.value = disk
+                loaded = true
+                if (mutated) persist(_state.value)
+            }
+        }.apply { isDaemon = true; name = "queue-load" }.start()
+    }
 
     val items: List<String> get() = _state.value.items
     val currentIndex: Int get() = _state.value.currentIndex
@@ -84,8 +105,10 @@ class QueueStore(context: Context) {
     fun clear() = update(State())
 
     private fun update(state: State) {
-        _state.value = state
-        persist(state)
+        synchronized(loadLock) {
+            _state.value = state
+            if (!loaded) mutated = true else persist(state)
+        }
     }
 
     private fun load(): State {

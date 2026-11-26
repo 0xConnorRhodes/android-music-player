@@ -90,6 +90,9 @@ e2e_tap_text "Track options"
 e2e_wait_text "Add to playlist" 15
 e2e_tap_text "Add to playlist"
 e2e_wait_text "New playlist" 45 || { e2e_dump > "$E2E_OUT/sheet-timeout-dump.xml" 2>/dev/null || true; exit 1; }
+# Overlay reachability (lib.sh): the sheet's fixed bottom row must be
+# fully on screen with no scrolling, in this posture.
+e2e_assert_fully_visible "New playlist"
 e2e_screenshot 09-add-to-playlist-sheet-folded
 adb_e shell input keyevent BACK
 sleep 1
@@ -127,6 +130,7 @@ e2e_tap_text "Track options"
 e2e_wait_text "Add to playlist" 15
 e2e_tap_text "Add to playlist"
 e2e_wait_text "New playlist" 45 || { e2e_dump > "$E2E_OUT/sheet-timeout-dump.xml" 2>/dev/null || true; exit 1; }
+e2e_assert_fully_visible "New playlist"
 e2e_screenshot 10-add-to-playlist-sheet-unfolded
 adb_e shell input keyevent BACK
 sleep 1

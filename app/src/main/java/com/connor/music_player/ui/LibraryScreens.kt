@@ -45,6 +45,7 @@ import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -152,30 +153,41 @@ fun AddToPlaylistSheet(track: Track, onDismiss: () -> Unit) {
     val app = App.get()
     val playlists by app.playlists.playlists.collectAsState()
     var creating by remember { mutableStateOf(false) }
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    // skipPartiallyExpanded: never park at the half-height anchor; the
+    // sheet opens at its full content height in one tap.
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(Modifier.padding(bottom = 24.dp)) {
             Text(
                 "Add to playlist",
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
             )
-            playlists.filter { !it.deleted }.forEach { playlist ->
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            app.playlists.addTrack(playlist.id, track.relPath)
-                            onDismiss()
-                        }
-                        .padding(horizontal = 16.dp, vertical = 12.dp)
-                ) {
-                    Text(playlist.name, Modifier.weight(1f))
-                    Text(
-                        "${playlist.trackIds.size} tracks",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+            // The playlist list is the one scrolling part: it shrinks to the
+            // sheet's available height (weight, fill = false) so the fixed
+            // "New playlist" row below it is always fully on screen, no
+            // matter how many playlists exist. A plain Column here pushed
+            // that row below the sheet fold (see 01-library.sh).
+            val live = playlists.filter { !it.deleted }
+            LazyColumn(Modifier.weight(1f, fill = false)) {
+                items(live, key = { it.id }) { playlist ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                app.playlists.addTrack(playlist.id, track.relPath)
+                                onDismiss()
+                            }
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                    ) {
+                        Text(playlist.name, Modifier.weight(1f))
+                        Text(
+                            "${playlist.trackIds.size} tracks",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
             Row(

@@ -1,3 +1,15 @@
+* Add-to-playlist sheet: "New playlist" can no longer be pushed off screen
+<2026-11-26 Thu>
+
+Gardening pass (overlay controls fully visible without scrolling): the
+sheet listed playlists in a plain Column, so enough playlists pushed
+the fixed "New playlist" row below the sheet fold - the failure
+01-library.sh's per-run empty database was working around. The rows
+are now a LazyColumn with weight(1f, fill = false): the list scrolls
+inside the sheet and the New playlist row stays fully on screen.
+01-library.sh asserts it with lib.sh's e2e_assert_fully_visible in both
+postures.
+
 * v11: double-tap the album art toggles play/pause (podcasts-style burst) + bottom-controls spacing bump (provisional)
 <2026-11-22 Sat>
 

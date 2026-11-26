@@ -1,4 +1,4 @@
-* Add-to-playlist sheet: "New playlist" can no longer be pushed off screen
+* v12: Add-to-playlist sheet: "New playlist" can no longer be pushed off screen
 <2026-11-26 Thu>
 
 Gardening pass (overlay controls fully visible without scrolling): the

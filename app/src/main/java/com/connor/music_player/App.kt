@@ -90,8 +90,21 @@ class App : Application() {
             onNowPlayingChanged = { scheduleNowPlayingPublish() }
         )
         player.connect()
+        // The e2e marker read runs on its own thread, joined here at
+        // the end of onCreate (cold-start gardening): the main thread
+        // never touches the disk itself, and the join's happens-before
+        // makes the value safe to read.
+        var couchDbName = CouchApi.DB_NAME
+        val markerThread = if (BuildConfig.DEBUG) {
+            Thread { couchDbName = e2eCouchDbName(this) }
+                .apply { isDaemon = true; name = "e2e-marker" }
+                .also { it.start() }
+        } else {
+            null
+        }
+        markerThread?.join(2_000)
         sync = SyncEngine(
-            api = CouchApi(dbName = e2eCouchDbName(this)),
+            api = CouchApi(dbName = couchDbName),
             library = library,
             playlists = playlists,
             queue = queue,

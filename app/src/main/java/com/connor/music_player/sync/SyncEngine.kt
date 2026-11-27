@@ -45,6 +45,7 @@ class SyncEngine(
 
     suspend fun syncPlaylists() = withContext(Dispatchers.IO) {
         try {
+            playlists.awaitDiskLoad()
             if (!online()) return@withContext
             runCatching {
                 val remote = api.getByPrefix("playlist:").map { docToPlaylist(it) }

@@ -81,7 +81,9 @@ class PlaylistStoreTest {
         store.addTrack(a.id, "x/y.mp3")
         val aAfter = store.byId(a.id)!!
 
+        store.awaitDiskLoad()
         val reloaded = newStore()
+        reloaded.awaitDiskLoad()
         assertEquals(listOf(aAfter, b), reloaded.live())
         assertEquals(listOf("x/y.mp3"), reloaded.byId(a.id)?.trackIds)
         // Disk state is unpushed until the first reconcile proves it.
@@ -102,7 +104,9 @@ class PlaylistStoreTest {
         java.io.File(filesDir(), "playlists.json")
             .writeText("{\"playlists\": [{\"id\": \"tru")
 
+        store.awaitDiskLoad()
         val reloaded = newStore()
+        reloaded.awaitDiskLoad()
         assertEquals(listOf(p), reloaded.live())
         assertEquals("Survivor", reloaded.byId(p.id)?.name)
     }

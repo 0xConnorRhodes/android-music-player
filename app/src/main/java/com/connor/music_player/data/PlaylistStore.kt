@@ -36,12 +36,45 @@ class PlaylistStore(context: Context) {
      *  both writes share one temp path per target. */
     private val persistLock = Any()
 
-    private val _playlists = MutableStateFlow(load())
+    private val _playlists = MutableStateFlow<List<Playlist>>(emptyList())
     val playlists: StateFlow<List<Playlist>> = _playlists
+
+    // Background load + merge (cold-start gardening, Podcasts pattern):
+    // the constructor used to read + parse both playlist files on the
+    // caller's thread (App.onCreate). The disk state is adopted when it
+    // lands UNLESS a mutation landed first (early writes win), and
+    // persist() is gated until the load lands, so a pre-load write can
+    // never serialize the empty initial state over the saved files.
+    private val loadLock = Any()
+    @Volatile private var diskLoaded = false
+    @Volatile private var mutated = false
+    private val loaderThread = Thread {
+        val disk = loadFiles()
+        synchronized(loadLock) {
+            if (!mutated) {
+                dirty.addAll(disk.map { it.id })
+                _playlists.value = disk
+            }
+            diskLoaded = true
+            if (mutated) persist(_playlists.value)
+        }
+    }.apply { isDaemon = true; name = "playlist-load" }
+
+    init {
+        loaderThread.start()
+    }
+
+    /** Blocks until the background disk load has landed. The sync
+     *  engine calls this before reconciling so it never diffs remote
+     *  state against a not-yet-loaded local list. */
+    fun awaitDiskLoad(timeoutMs: Long = 10_000) {
+        loaderThread.join(timeoutMs)
+    }
 
     /**
      * True once the first real load has completed: the disk state is
-     * applied (in the constructor) and the first sync attempt has run
+     * applied (background load; sync awaits it via [awaitDiskLoad])
+     * and the first sync attempt has run
      * (SyncEngine calls [markLoaded] on every exit path). The UI may
      * only show its empty state after this flips - before that an empty
      * list means "not loaded yet", not "no playlists" (the cold-start
@@ -119,25 +152,26 @@ class PlaylistStore(context: Context) {
     }
 
     private fun mutate(playlists: List<Playlist>, newDirty: Set<String>) {
-        _playlists.value = playlists
-        dirty.clear()
-        dirty.addAll(newDirty)
+        synchronized(loadLock) {
+            _playlists.value = playlists
+            dirty.clear()
+            dirty.addAll(newDirty)
+            if (!diskLoaded) {
+                mutated = true
+                return
+            }
+        }
         persist(playlists)
     }
 
-    private fun load(): List<Playlist> {
+    private fun loadFiles(): List<Playlist> {
         // Primary file first; the snapshot (the same data, at worst one
         // write behind) covers it when the primary was lost or corrupted.
-        loadFile(file)?.let { return loadedFromDisk(it) }
-        loadFile(snapshotFile)?.let { return loadedFromDisk(it) }
+        // Everything on disk at load time is unpushed until proven synced
+        // by the first reconcile: the loader marks these ids dirty.
+        loadFile(file)?.let { return it }
+        loadFile(snapshotFile)?.let { return it }
         return emptyList()
-    }
-
-    /** Everything on disk at load time is unpushed until proven synced
-     *  by the first reconcile. */
-    private fun loadedFromDisk(list: List<Playlist>): List<Playlist> {
-        dirty.addAll(list.map { it.id })
-        return list
     }
 
     private fun loadFile(target: File): List<Playlist>? {

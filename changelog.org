@@ -1,3 +1,15 @@
+* Cold-start gardening (e2e): playlists load in the background, e2e marker read off main
+<2026-11-26 Thu>
+
+The cold-start e2e scenario caught PlaylistStore parsing
+playlists.json in its state initializer on the App.onCreate thread
+(a transitive load the static check cannot see). Playlists now load
+on a background thread with the Podcasts merge: a mutation that
+lands before the load wins, and persist is gated until the load
+lands; the sync engine awaits the load before reconciling. The
+debug-only e2e CouchDB marker file is also read on a joined
+background thread instead of in onCreate.
+
 * Cold-start gardening: library index and queue loads move off the constructor
 <2026-11-26 Thu>
 

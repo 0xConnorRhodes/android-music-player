@@ -111,7 +111,7 @@ class App : Application() {
             player = player,
             deviceName = { settings.deviceName },
             online = { isOnline() },
-            resultApi = CouchApi(dbName = e2eCouchDbName(this), client = resultHttpClient)
+            resultApi = CouchApi(dbName = couchDbName, client = resultHttpClient)
         )
 
         applicationScope.launch {

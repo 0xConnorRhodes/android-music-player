@@ -1,4 +1,4 @@
-* v13: two-finger tap on the album art toggles play/pause
+* v14: two-finger tap on the album art toggles play/pause
 <2026-11-30 Mon>
 
 Tapping the album art on the player page with two fingers now toggles

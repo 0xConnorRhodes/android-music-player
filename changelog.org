@@ -1,3 +1,31 @@
+* v13: two-finger tap on the album art toggles play/pause
+<2026-11-30 Mon>
+
+Tapping the album art on the player page with two fingers now toggles
+play/pause with the exact same burst as the v11 double-tap: the 88dp
+60%-black circle pops from the art's center while the shared
+avd_pause_to_play glyph morphs inside it. Both gestures route through
+one firePlayPauseBurst trigger, so the burst and the toggle cannot
+drift apart. The detector mirrors the podcasts player's two-finger
+tap (v302): the pure isTwoFingerTap rule (at least two pointers, no
+travel past touch slop, under 500ms, every finger on the art's
+centered square), firing only after every finger lifts, so it never
+fires on the first finger alone. Because both detectors sit on the
+one artwork pane node here (podcasts puts them on parent and child),
+the two-finger detector runs in the Initial pass and consumes a
+second finger's changes before detectTapGestures can read the
+gesture as a double-tap or a long-press. Single tap stays a no-op,
+double-tap keeps toggling, long-press still opens the fullscreen
+ArtworkViewer, whose own gestures are unchanged.
+
+Tests: ArtworkPaneGesturesTest gains a real multi-touch injection
+(exactly one toggle, no long-press) plus the pure-rule tests; new e2e
+12-two-finger-tap-toggle (following 11-double-tap-toggle) injects
+MT.java tap2 and verifies the content-description flip, the
+MediaSession PlaybackState flip, and the burst frame on the phone AVD
+and the fold AVD in both postures, with status-bar legibility checks.
+11-double-tap-toggle still passes.
+
 * Cold-start gardening (e2e): playlists load in the background, e2e marker read off main
 <2026-11-26 Thu>
 

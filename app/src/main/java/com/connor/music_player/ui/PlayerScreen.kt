@@ -13,6 +13,7 @@ import androidx.compose.animation.graphics.res.rememberAnimatedVectorPainter
 import androidx.compose.animation.graphics.vector.AnimatedImageVector
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -75,6 +76,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.contentDescription
@@ -411,14 +416,36 @@ private fun PlayerPane(
     }
 }
 
+/** Longest press that still counts as a two-finger tap (not a hold). */
+private const val TWO_FINGER_TAP_MAX_MS = 500L
+
+/**
+ * A two-finger tap on the album art toggles play/pause: at least two
+ * pointers went down together, none travelled past touch slop (a swipe
+ * or drag is not a tap), the press was short, and every finger landed
+ * inside the art's centered square. Pure so the rule is unit-testable.
+ * Mirrors the podcasts player's isTwoFingerTap.
+ */
+internal fun isTwoFingerTap(
+    maxPointers: Int,
+    movedBeyondSlop: Boolean,
+    durationMs: Long,
+    allInBand: Boolean
+): Boolean =
+    maxPointers >= 2 && !movedBeyondSlop &&
+        durationMs in 0..TWO_FINGER_TAP_MAX_MS && allInBand
+
 /**
  * The player-page album art pane. Gestures (only with artwork present):
- * double-tap toggles play/pause with the podcasts player's play/pause
- * burst - a dark circle pops from the center while a pause/play glyph
- * morphs inside it (the shared avd_pause_to_play animated vector) - and
- * long-press opens the zoomable artwork viewer. A lone tap is a no-op;
- * detectTapGestures disambiguates the three, so neither gesture delays
- * or swallows another.
+ * double-tap and two-finger tap toggle play/pause with the podcasts
+ * player's play/pause burst - a dark circle pops from the center while
+ * a pause/play glyph morphs inside it (the shared
+ * avd_pause_to_play animated vector) - and long-press opens the
+ * zoomable artwork viewer. A lone tap is a no-op; detectTapGestures
+ * disambiguates double-tap and long-press, and the two-finger detector
+ * only fires once every finger has lifted with at least two pointers
+ * seen, so it never fires on the first finger alone and never delays
+ * or swallows a single-finger gesture.
  */
 @OptIn(ExperimentalAnimationGraphicsApi::class)
 @Composable
@@ -439,6 +466,15 @@ internal fun ArtworkPane(
     // direction.
     var burstKey by remember { mutableIntStateOf(0) }
     var burstShowsPause by remember { mutableStateOf(false) }
+    // The one toggle + burst trigger every toggle gesture routes
+    // through (double-tap below, two-finger tap below): remembers
+    // whether the tap PAUSED (pre-toggle playing state) so the glyph
+    // morphs the right way, fires the burst, then toggles.
+    val firePlayPauseBurst: () -> Unit = {
+        burstShowsPause = playing
+        burstKey += 1
+        onPlayPause()
+    }
     val overlayAlpha = remember { Animatable(0f) }
     val overlayScale = remember { Animatable(0.75f) }
 
@@ -480,13 +516,71 @@ internal fun ArtworkPane(
                         // long-press opens the zoomable artwork viewer, the
                         // double-tap fires the play/pause burst above.
                         .semantics { contentDescription = "Album art" }
+                        // Two-finger tap detector (podcasts pattern),
+                        // in the Initial pass so that once a second
+                        // finger is down its changes are consumed before
+                        // the tap detector below can read the gesture as
+                        // a double-tap or a long-press. Single-finger
+                        // gestures are never consumed and never acted on
+                        // here: the detector only fires after every
+                        // finger has lifted, with at least two pointers
+                        // seen, so it cannot fire on the first finger
+                        // alone of a two-finger touch.
+                        .pointerInput(playing) {
+                            awaitEachGesture {
+                                var event = awaitPointerEvent(PointerEventPass.Initial)
+                                while (event.changes.none { it.changedToDown() }) {
+                                    event = awaitPointerEvent(PointerEventPass.Initial)
+                                }
+                                val slop = viewConfiguration.touchSlop
+                                val origins = mutableMapOf<PointerId, Offset>()
+                                var maxPointers = 0
+                                var moved = false
+                                var startMs = Long.MAX_VALUE
+                                var endMs = 0L
+                                fun consider(e: androidx.compose.ui.input.pointer.PointerEvent) {
+                                    maxPointers = maxOf(
+                                        maxPointers,
+                                        e.changes.count { it.pressed }
+                                    )
+                                    for (c in e.changes) {
+                                        startMs = minOf(startMs, c.uptimeMillis)
+                                        endMs = maxOf(endMs, c.uptimeMillis)
+                                        val origin = origins.getOrPut(c.id) { c.position }
+                                        if ((c.position - origin).getDistance() > slop) {
+                                            moved = true
+                                        }
+                                        if (maxPointers >= 2) c.consume()
+                                    }
+                                }
+                                consider(event)
+                                while (event.changes.any { it.pressed }) {
+                                    event = awaitPointerEvent(PointerEventPass.Initial)
+                                    consider(event)
+                                }
+                                // The art is the centered square of
+                                // side min(w, h) inside this pane (see
+                                // the TrackArtwork sizing below); every
+                                // finger must have landed on it.
+                                val side = minOf(size.width, size.height).toFloat()
+                                val left = (size.width - side) / 2f - slop
+                                val right = (size.width + side) / 2f + slop
+                                val top = (size.height - side) / 2f - slop
+                                val bottom = (size.height + side) / 2f + slop
+                                val allInBand = origins.values.all {
+                                    it.x in left..right && it.y in top..bottom
+                                }
+                                if (isTwoFingerTap(
+                                        maxPointers, moved, endMs - startMs, allInBand
+                                    )
+                                ) {
+                                    firePlayPauseBurst()
+                                }
+                            }
+                        }
                         .pointerInput(playing) {
                             detectTapGestures(
-                                onDoubleTap = {
-                                    burstShowsPause = playing
-                                    burstKey += 1
-                                    onPlayPause()
-                                },
+                                onDoubleTap = { firePlayPauseBurst() },
                                 onLongPress = { onLongPress() }
                             )
                         }

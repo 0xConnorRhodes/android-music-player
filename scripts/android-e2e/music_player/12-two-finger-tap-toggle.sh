@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Music Player: two-finger tapping the album art on the player page
-# toggles play/pause with the same burst animation as the double-tap
-# (v11), routed through the same toggle and burst trigger. A lone tap
-# stays a no-op, and the gestures must not swallow each other.
+# toggles play/pause with the cover pulse animation used by the
+# Audiobooks and Podcasts players (v15), not the double-tap burst.
+# The whole cover presses in to 92% and springs back, with no burst
+# circle. A lone tap stays a no-op, and the gestures must not swallow
+# each other.
 #
 #   scripts/bin/android-e2e music_player 12-two-finger-tap-toggle                    # phone AVD
 #   scripts/bin/android-e2e music_player 12-two-finger-tap-toggle --device-class fold # real fold/unfold
@@ -10,11 +12,13 @@
 # Playback state truth: the transport row's content-desc flips
 # Pause<->Play, plus (when parseable) the MediaSession PlaybackState in
 # `dumpsys media_session` (3=playing, 2=paused) so the toggle is proven
-# past the UI, not just on it. The burst is pixel-verified: the 60%
-# black circle measurably darkens a point below the art center vs the
-# pre-tap baseline screenshot (the morphing glyph sits at the exact
-# center, so the sample point is offset under the circle but clear of
-# the glyph). Two-finger taps are injected with movie_player's MT.java tap2
+# past the UI, not just on it. The pulse is verified via the CoverPulse
+# logcat test hook (PlayerScreen logs the cover scale while a pulse
+# runs, like Podcasts scenario 98): the scale must dip below 1f and
+# return to 1f. The burst must NOT appear: frames from a screenrecord
+# of the tap are checked with the same burst-circle darkening test
+# scenario 11 uses, and no frame may darken at the sample ring.
+# Two-finger taps are injected with movie_player's MT.java tap2
 # (app_process multi-pointer injection; the emulator touch devices
 # cannot deliver two pointers to one display).
 #
@@ -303,6 +307,34 @@ burst_frame_from_record() { # MP4 BASELINE_PNG CX CY OUT_PNG -> prints the
     return 1
 }
 
+assert_pulse() { # LABEL -> rc 0 when CoverPulse log shows dip + return
+    local label="$1" i out
+    for i in $(seq 1 10); do
+        out=$(adb_e logcat -d -s CoverPulse:D '*:S' 2>/dev/null | python3 -c '
+import re, sys
+vals = [float(m) for m in re.findall(r"scale=([0-9.]+)", sys.stdin.read())]
+if not vals: sys.exit(1)
+lo = min(vals); idx = vals.index(lo)
+returned = any(abs(v - 1.0) < 0.01 for v in vals[idx + 1:])
+print(f"samples={len(vals)} min={lo:.4f} returned_to_1={returned}")
+sys.exit(0 if lo < 0.97 and returned else 1)
+' 2>/dev/null) && { note "$label PULSE: $out"; return 0; }
+        sleep 1
+    done
+    note "$label: cover pulse not observed in CoverPulse log (last: ${out:-none})"
+    return 1
+}
+
+assert_no_burst_in_record() { # MP4 BASELINE_PNG CX CY -> rc 0 when no frame bursts
+    local fr
+    fr=$(burst_frame_from_record "$1" "$2" "$3" "$4" "$E2E_OUT/no-burst-caught.png") || fr=""
+    if [ -n "$fr" ]; then
+        echo "FAIL: burst circle appeared on a two-finger tap (frame: $fr)"
+        return 1
+    fi
+    return 0
+}
+
 tap2_art() { # CX CY - one two-finger tap on the art (MT tap2, blocking);
     # fingers land either side of the art center, both on the art.
     adb_e shell "$MT_SH tap2 $(( $1 - 50 )) $(( $2 - 40 )) $(( $1 + 50 )) $(( $2 + 40 ))"
@@ -326,7 +358,7 @@ open_player_page() {
 }
 
 # --- one posture leg ------------------------------------------------------
-# baseline -> two-finger tap (burst evidence) -> two-finger tap back.
+# baseline -> two-finger tap (pulse evidence, no burst) -> two-finger tap back.
 tap2_leg() { # TAG HWC_DISPLAY
     local tag="$1" hwc="$2" cx cy s other attempt ac fr mp4out
     local ok=0 rec_pid
@@ -341,10 +373,11 @@ tap2_leg() { # TAG HWC_DISPLAY
     session_dump_artifact
     note "$tag: start=$s art_center=($cx,$cy) session=$(session_state)"
 
-    # --- two-finger tap toggles play/pause; screenrecord catches the burst
-    # (screencap races the 450ms animation and loses under swiftshader
-    # load - see the attempt-1 run: every pre-tap frame) ---
+    # --- two-finger tap toggles play/pause with the cover pulse and
+    # no burst. Pulse evidence is the CoverPulse log; the screenrecord
+    # is checked to prove no burst frame appears. ---
     for attempt in 1 2 3; do
+        adb_e logcat -c >/dev/null 2>&1 || true
         record_display "$hwc" || { echo "FAIL: no display id for record"; exit 1; }
         rec_pid=$!
         sleep 0.8
@@ -356,24 +389,25 @@ tap2_leg() { # TAG HWC_DISPLAY
             continue
         fi
         wait "$rec_pid" || true
-        mp4out="$E2E_OUT/$tag-01-burst-attempt$attempt.mp4"
+        mp4out="$E2E_OUT/$tag-01-pulse-attempt$attempt.mp4"
         if adb_e pull /sdcard/e2e_burst.mp4 "$mp4out" >/dev/null 2>&1; then
-            fr=$(burst_frame_from_record "$mp4out" "$E2E_OUT/$tag-00-baseline-$s.png" "$cx" "$cy" "$E2E_OUT/$tag-01-burst-caught.png") || fr=""
+            if ! assert_no_burst_in_record "$mp4out" "$E2E_OUT/$tag-00-baseline-$s.png" "$cx" "$cy"; then
+                echo "FAIL: $tag: burst shown on two-finger tap (attempt $attempt)"; exit 1
+            fi
         else
-            note "$tag: screenrecord failed (attempt $attempt)"
-            fr=""
+            note "$tag: screenrecord failed (attempt $attempt); no-burst check skipped, pulse check still applies"
         fi
-        if [ -n "$fr" ]; then
+        if assert_pulse "$tag attempt $attempt"; then
             ok=1
-            note "$tag: burst captured in attempt $attempt ($fr)"
+            note "$tag: cover pulse confirmed in attempt $attempt, no burst"
             break
         fi
-        note "$tag: toggle OK, burst not in attempt $attempt record; toggling back to retry"
+        note "$tag: toggle OK, pulse not logged in attempt $attempt; toggling back to retry"
         tap2_art "$cx" "$cy"
         wait_play_state "$s" 10 || { echo "FAIL: re-toggle back failed"; exit 1; }
         sleep 1
     done
-    [ "$ok" = 1 ] || { echo "FAIL: two-finger tap never toggled play/pause"; exit 1; }
+    [ "$ok" = 1 ] || { echo "FAIL: two-finger tap never toggled play/pause with a cover pulse"; exit 1; }
     # The retry loop toggles back between attempts - land on 'other'
     # for the rest of the leg.
     if [ "$(play_state_now)" != "$other" ]; then
@@ -443,5 +477,5 @@ fi
 
 posture_reset
 unfold_device
-note "PASS: two-finger tap toggles play/pause with the burst, and toggles back"
+note "PASS: two-finger tap toggles play/pause with the cover pulse (no burst), and toggles back"
 echo "12-two-finger-tap-toggle OK"

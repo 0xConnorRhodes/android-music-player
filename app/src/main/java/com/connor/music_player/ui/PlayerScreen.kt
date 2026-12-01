@@ -1,6 +1,7 @@
 package com.connor.music_player.ui
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationEndReason
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
@@ -69,6 +70,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -437,11 +440,13 @@ internal fun isTwoFingerTap(
 
 /**
  * The player-page album art pane. Gestures (only with artwork present):
- * double-tap and two-finger tap toggle play/pause with the podcasts
- * player's play/pause burst - a dark circle pops from the center while
- * a pause/play glyph morphs inside it (the shared
- * avd_pause_to_play animated vector) - and long-press opens the
- * zoomable artwork viewer. A lone tap is a no-op; detectTapGestures
+ * double-tap toggles play/pause with the podcasts player's play/pause
+ * burst, a dark circle pops from the center while a pause/play glyph
+ * morphs inside it (the shared avd_pause_to_play animated vector).
+ * Two-finger tap toggles play/pause with the cover pulse used by the
+ * audiobooks and podcasts players, the whole cover presses in to 92%
+ * and springs back, with no burst. Long-press opens the zoomable
+ * artwork viewer. A lone tap is a no-op; detectTapGestures
  * disambiguates double-tap and long-press, and the two-finger detector
  * only fires once every finger has lifted with at least two pointers
  * seen, so it never fires on the first finger alone and never delays
@@ -466,17 +471,58 @@ internal fun ArtworkPane(
     // direction.
     var burstKey by remember { mutableIntStateOf(0) }
     var burstShowsPause by remember { mutableStateOf(false) }
-    // The one toggle + burst trigger every toggle gesture routes
-    // through (double-tap below, two-finger tap below): remembers
-    // whether the tap PAUSED (pre-toggle playing state) so the glyph
-    // morphs the right way, fires the burst, then toggles.
+    var coverPulseKey by remember { mutableIntStateOf(0) }
+    // Double-tap trigger: remembers whether the tap PAUSED (pre-toggle
+    // playing state) so the glyph morphs the right way, fires the
+    // burst, then toggles.
     val firePlayPauseBurst: () -> Unit = {
         burstShowsPause = playing
         burstKey += 1
         onPlayPause()
     }
+    // Two-finger tap trigger: fires the cover pulse, then toggles.
+    // It must not fire the burst.
+    val firePlayPausePulse: () -> Unit = {
+        coverPulseKey += 1
+        onPlayPause()
+    }
     val overlayAlpha = remember { Animatable(0f) }
     val overlayScale = remember { Animatable(0.75f) }
+    val coverScale = remember { Animatable(1f) }
+    val pulseKeyState = rememberUpdatedState(coverPulseKey)
+
+    // Test hook: log the cover scale while a pulse runs so e2e can assert
+    // it dips below 1f and returns to 1f (scenario 12-two-finger-tap-toggle).
+    LaunchedEffect(Unit) {
+        snapshotFlow { coverScale.value }.collect { v ->
+            if (pulseKeyState.value > 0) {
+                android.util.Log.d("CoverPulse", "scale=$v")
+            }
+        }
+    }
+
+    LaunchedEffect(coverPulseKey) {
+        if (coverPulseKey == 0) return@LaunchedEffect
+        coverScale.snapTo(1f)
+        val pressed = coverScale.animateTo(
+            targetValue = 0.92f,
+            animationSpec = tween(durationMillis = 80, easing = FastOutSlowInEasing)
+        )
+        if (pressed.endReason != AnimationEndReason.Finished) {
+            coverScale.snapTo(1f)
+            return@LaunchedEffect
+        }
+        val released = coverScale.animateTo(
+            targetValue = 1f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMedium
+            )
+        )
+        if (released.endReason != AnimationEndReason.Finished) {
+            coverScale.snapTo(1f)
+        }
+    }
 
     LaunchedEffect(burstKey) {
         if (burstKey == 0) return@LaunchedEffect
@@ -507,6 +553,10 @@ internal fun ArtworkPane(
     Box(
         modifier = modifier
             .clipToBounds()
+            .graphicsLayer {
+                scaleX = coverScale.value
+                scaleY = coverScale.value
+            }
             .then(
                 if (artworkPath == null) {
                     Modifier
@@ -574,7 +624,7 @@ internal fun ArtworkPane(
                                         maxPointers, moved, endMs - startMs, allInBand
                                     )
                                 ) {
-                                    firePlayPauseBurst()
+                                    firePlayPausePulse()
                                 }
                             }
                         }

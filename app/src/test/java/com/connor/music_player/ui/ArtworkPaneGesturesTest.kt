@@ -27,7 +27,7 @@ import org.robolectric.annotation.Config
  * viewer; these tests pin the disambiguation: double-tap toggles
  * playback, long-press still opens the viewer, and a lone tap is still
  * a no-op (it must not toggle, and no gesture may swallow another).
- * The two-finger tap (same burst, same toggle) is pinned both as the
+ * The two-finger tap (cover pulse, same toggle, no burst) is pinned both as the
  * pure isTwoFingerTap rule (podcasts' TwoFingerTapTest, mirrored) and
  * as a real multi-touch injection on the pane, which must toggle
  * exactly once: a second toggle would mean the tap detector also read

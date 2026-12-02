@@ -46,8 +46,8 @@ fun QueueCountBadge(count: Int, modifier: Modifier = Modifier) {
 }
 
 /**
- * The mini player, Podcasts NowPlayingBar spec: 76dp row on
- * surfaceContainerHigh, 56dp cover (8dp corners), title over artist, a
+ * The mini player, Podcasts NowPlayingBar spec: 114dp row on
+ * surfaceContainerHigh, 84dp cover (8dp corners), title over artist, a
  * queue button with the monochrome count badge, a bare play/pause
  * button, and a 3dp progress hairline under the row. The surface runs
  * to the physical bottom edge (behind the gesture strip). Tap opens
@@ -72,7 +72,7 @@ fun MiniPlayer(onOpenPlayer: () -> Unit, onOpenQueue: () -> Unit) {
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(76.dp)
+                            .height(114.dp)
                             .clickable(onClick = onOpenPlayer)
                             .expandPlayerOnDrag(onOpenPlayer)
                             .padding(horizontal = 12.dp)
@@ -80,7 +80,7 @@ fun MiniPlayer(onOpenPlayer: () -> Unit, onOpenQueue: () -> Unit) {
                         TrackArtwork(
                             artworkPath = now.artworkPath,
                             title = now.title,
-                            modifier = Modifier.size(56.dp)
+                            modifier = Modifier.size(84.dp)
                         )
                         Column(
                             Modifier
@@ -117,10 +117,14 @@ fun MiniPlayer(onOpenPlayer: () -> Unit, onOpenQueue: () -> Unit) {
                                 )
                             }
                         }
-                        IconButton(onClick = { app.player.togglePlayPause() }) {
+                        IconButton(
+                            onClick = { app.player.togglePlayPause() },
+                            modifier = Modifier.size(72.dp)
+                        ) {
                             Icon(
                                 if (now.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                                contentDescription = if (now.isPlaying) "Pause" else "Play"
+                                contentDescription = if (now.isPlaying) "Pause" else "Play",
+                                modifier = Modifier.size(36.dp)
                             )
                         }
                     }

@@ -171,7 +171,12 @@ adb_e shell input text 'Delta' >/dev/null; sleep 1
 e2e_wait_text "Delta Tone" 20
 e2e_tap_text "Delta Tone"
 sleep 1
-adb_e shell input keyevent BACK; sleep 1
+# Close the search overlay with its own back arrow (desc "Back to
+# library"): a BACK keyevent may only hide the keyboard and leave
+# the overlay up, where "Normal Mix"/"1 tracks" also appear as a
+# playlist row and would pass the checks below spuriously.
+e2e_tap_desc "Back to library"; sleep 1
+e2e_wait_gone "Search songs, albums, artists" 15
 e2e_wait_text "Normal Mix" 15
 e2e_assert_text "1 tracks"
 e2e_screenshot 03-normal-playlist-detail-folded

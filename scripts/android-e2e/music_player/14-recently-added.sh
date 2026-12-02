@@ -116,6 +116,7 @@ dismiss_anr() {
 e2e_launch "$PKG/.MainActivity"
 dismiss_anr
 e2e_wait_text "Playlists" 30
+dismiss_anr
 e2e_grant_tree_via_picker "Tap to choose the music folder" "Music"
 e2e_wait_text "Recently Added" 40
 e2e_screenshot 01-recently-added-folded

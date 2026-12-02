@@ -122,7 +122,7 @@ echo "playback from Recently Added OK"
 # Leave via the top-bar Back arrow: a system BACK from a detail
 # reached through the create flow can finish the activity instead.
 e2e_tap_desc "Back"; sleep 1
-e2e_wait_gone "Zeta Tone" 15
+e2e_wait_gone "Epsilon Tone" 15
 
 # --- leg 3: a normal playlist still creates, edits, and syncs --------------
 e2e_tap_desc "New playlist"
@@ -159,7 +159,7 @@ assert_order "Zeta Tone" "Epsilon Tone" "Delta Tone"
 e2e_screenshot 05-recently-added-detail-unfolded
 e2e_assert_status_bar_legible "$E2E_OUT/05-recently-added-detail-unfolded.png"
 e2e_tap_desc "Back"; sleep 1
-e2e_wait_gone "Zeta Tone" 15
+e2e_wait_gone "Epsilon Tone" 15
 adb_e shell wm size reset >/dev/null 2>&1 || true
 adb_e shell wm density reset >/dev/null 2>&1 || true
 sleep 2

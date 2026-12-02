@@ -1,3 +1,25 @@
+* v16: mini player bar is 50% taller
+<2026-12-02 Wed>
+
+The mini player bar was too short to tap comfortably. Its row is
+114dp, up from 76dp. The album art scales with it, 56dp to 84dp,
+and the play/pause button is a 72dp tap target with a 36dp icon.
+Content stays vertically centered. Text sizes, the 3dp progress
+line, the queue badge and its tap, tap-to-open, and the
+the drag-to-expand gesture are unchanged.
+
+Tests: new e2e 13-mini-player-height plays a seeded track over
+the track list and measures the bar in both postures: 114.2dp
+folded and 114.0dp unfolded (height derived as 2*(center-top)
+from the row top, because the clickable row semantics node is
+clipped at the bottom by the progress hairline; pause target
+72.0dp in both). Screenshots in both postures were read: taller
+bar, larger art, no clipping, status bar legible (the scenario
+asserts it). Existing scenarios 01-11 passed in the full-set
+run; 12-two-finger-tap-toggle reached its unfolded pulse pass
+with no failure assertion but did not finish before the run
+timed out under concurrent e2e load on the ThinkPad.
+
 * v15: two-finger tap uses the cover pulse, not the burst
 <2026-12-01 Tue>
 

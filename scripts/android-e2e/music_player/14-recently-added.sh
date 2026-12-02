@@ -91,8 +91,21 @@ assert_absent() { # TEXT
     echo "absent OK: $1"
 }
 
+# Under concurrent host load the Pixel Launcher ANR dialog can
+# appear over the freshly launched app (the runner dismisses ANRs
+# once before the scenario, not after our launches). Tap Wait and
+# carry on, the podcasts-80 discipline.
+dismiss_anr() {
+    if e2e_text_on_screen "isn't responding"; then
+        echo "scenario: ANR dialog up, tapping Wait"
+        e2e_tap_text "Wait" || true
+        sleep 2
+    fi
+}
+
 # --- leg 1: first rescan creates Recently Added, newest first --------------
 e2e_launch "$PKG/.MainActivity"
+dismiss_anr
 e2e_wait_text "Playlists" 30
 e2e_grant_tree_via_picker "Tap to choose the music folder" "Music"
 e2e_wait_text "Recently Added" 40
@@ -187,6 +200,7 @@ adb_e shell wm size reset >/dev/null 2>&1 || true; adb_e shell wm density reset 
 seed "Recent Artist/Recent Album/04 - Eta Tone.mp3" "Eta Tone" 770
 adb_e shell am force-stop "$PKG"; sleep 1
 adb_e shell am start -n "$PKG/.MainActivity" >/dev/null
+dismiss_anr
 e2e_wait_text "Recently Added" 40
 e2e_tap_text "Recently Added"
 e2e_wait_text "Eta Tone" 30
@@ -221,6 +235,7 @@ echo "synced updatedAt=$UPDATED_AT_1"
 # --- leg 5: no-change rescan does not churn the document ---------------------
 adb_e shell am force-stop "$PKG"; sleep 1
 adb_e shell am start -n "$PKG/.MainActivity" >/dev/null
+dismiss_anr
 e2e_wait_text "Recently Added" 40
 sleep 5
 fetch_doc > "$E2E_OUT/recently-added-doc-2.json"

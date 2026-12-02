@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Mini player bar is 50% taller (v16): row 76dp -> 114dp, artwork
-# 56dp -> 84dp, play/pause tap target 72dp. Plays a seeded track so
+# Mini player bar is 20% shorter than v16: row 114dp -> 91dp, artwork
+# 84dp -> 67dp, play/pause tap target 72dp -> 58dp. Plays a seeded track so
 # the bar is visible over the track list, measures the bar in the
 # folded posture, screenshots both postures, checks status-bar
 # legibility on each screenshot.
@@ -57,14 +57,14 @@ cands = [b for b in nodes if b[0] <= cx <= b[2] and b[1] <= cy <= b[3] and (b[2]
 if not cands: sys.exit("FAIL: no container node for mini player row")
 row = min(cands, key=lambda b: b[3]-b[1])
 # The clickable row semantics node is clipped at the bottom by the
-# progress hairline drawn over it, so its raw bounds read 104dp.
+# progress hairline drawn over it, so its raw bounds read short.
 # Its top is exact and its content is vertically centered (pause
 # button center == row center), so height = 2 * (center - top).
 row_h_dp = 2 * (cy - row[1]) * 160.0 / dpi
 print(f"mini player row bounds={row} height_dp={row_h_dp:.1f} (2*(center-top)) pause_h_dp={pause_h_dp:.1f} dpi={dpi:.0f}")
-# 114dp within tolerance, and pause target must use the taller bar (>48dp default, <= row)
-if not (104 <= row_h_dp <= 124): sys.exit(f"FAIL: mini player row {row_h_dp:.1f}dp != 114dp +/-10")
-if not (60 <= pause_h_dp <= 84): sys.exit(f"FAIL: pause tap target {pause_h_dp:.1f}dp not scaled")
+# 91dp within tolerance, and pause target must be scaled down with the bar
+if not (81 <= row_h_dp <= 101): sys.exit(f"FAIL: mini player row {row_h_dp:.1f}dp != 91dp +/-10")
+if not (48 <= pause_h_dp <= 68): sys.exit(f"FAIL: pause tap target {pause_h_dp:.1f}dp not scaled")
 PYEOF
 }
 
@@ -79,16 +79,16 @@ if ! e2e_text_on_screen "Pause"; then
 fi
 e2e_wait_text "Pause" 20
 measure_bar folded | tee "$E2E_OUT/mini-height-folded.txt"
-e2e_screenshot 01-mini-player-taller-folded
-e2e_assert_status_bar_legible "$E2E_OUT/01-mini-player-taller-folded.png"
+e2e_screenshot 01-mini-player-shorter-folded
+e2e_assert_status_bar_legible "$E2E_OUT/01-mini-player-shorter-folded.png"
 
 adb_e shell wm size 2076x2152 >/dev/null
 adb_e shell wm density 480 >/dev/null
 sleep 2
 e2e_wait_text "Pause" 20
 measure_bar unfolded | tee "$E2E_OUT/mini-height-unfolded.txt"
-e2e_screenshot 02-mini-player-taller-unfolded
-e2e_assert_status_bar_legible "$E2E_OUT/02-mini-player-taller-unfolded.png"
+e2e_screenshot 02-mini-player-shorter-unfolded
+e2e_assert_status_bar_legible "$E2E_OUT/02-mini-player-shorter-unfolded.png"
 
 adb_e shell wm size reset >/dev/null 2>&1 || true
 adb_e shell wm density reset >/dev/null 2>&1 || true

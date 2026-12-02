@@ -120,7 +120,12 @@ create_named_playlist() { # TYPED-WITH-%s DISPLAY-NAME
             return 0
         fi
         echo "scenario: playlist name truncated (attempt $attempt), retrying" >&2
-        adb_e shell input keyevent BACK; sleep 1
+        # Dismiss with the dialog's own Cancel button: a BACK
+        # keyevent is not deterministic here (one press may only
+        # hide the keyboard, one too many leaves the Playlists tab
+        # and the retry finds no New playlist FAB). Same fix as 14.
+        e2e_tap_text "Cancel"; sleep 1
+        e2e_wait_gone "Playlist name" 10 || true
     done
     echo "e2e: FAIL - could not type the playlist name" >&2
     return 1

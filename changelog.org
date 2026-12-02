@@ -1,3 +1,55 @@
+* v17: Recently Added, a dynamic playlist backed by CouchDB
+<2026-12-02 Wed>
+
+A "Recently Added" playlist now sits pinned at the top of the
+Playlists tab: the 50 most recently added library tracks, newest
+first. It is a real playlist document (reserved id "recently-added",
+name "Recently Added", dynamic: "recentlyAdded") in the same
+CouchDB database and sync path as user playlists, so the web app at
+music.example.com lists it too. The phone is the single writer.
+
+The recency signal is NOT file mtime. LibraryStore keeps a
+persistent firstSeen map (relPath -> first-seen timestamp, stored
+in filesDir/first-seen.json with the same write-then-rename
+discipline as the library index), merged on every scan: a new
+track is stamped with the scan time, an existing track keeps its
+stamp (sync tools preserve file times, and re-tagging an old song
+must not move it), and a track that leaves the library is dropped,
+so a removed-then-re-added song counts as new again. A renamed or
+moved file looks new, because relPath is track identity everywhere
+in this app. On the very first run the map is seeded from each
+track's mtime, the best available approximation of add order.
+
+After each rescan, App recomputes the top 50 by firstSeen
+(tie-break: mtime) and upserts the playlist document through
+PlaylistStore and the normal SyncEngine push, but ONLY when the
+ordered membership actually changed: an unchanged rescan leaves
+updatedAt and the dirty set untouched, so there is no sync churn.
+If the document is deleted on another client, the next rescan
+recreates it; remote copies never overwrite the phone's (applyRemote
+skips the reserved id).
+
+The playlist is not editable anywhere: rename, add, remove,
+reorder, and delete are hidden in the Android UI (detail screen
+shows plain rows, no Add tracks action, no drag handles) and
+excluded from every local PlaylistStore edit flow, the
+add-to-playlist sheet never offers it as a target, and the web app
+hides its edit/delete affordances and refuses writes to it
+server-side (403). Play, shuffle (player toggle), and queueing work
+through the existing playback path unchanged.
+
+Verified: unit tests for the firstSeen merge (new stamped, existing
+untouched, removed dropped, first-run mtime seed), the top-50
+ordering and cap, and the change-only upsert (updatedAt stable, not
+dirty on a no-change write); e2e 14-recently-added on the ThinkPad
+AVD in folded and unfolded postures (new fixture files land at the
+top after a rescan, edit actions absent for Recently Added and
+present for a normal playlist, the synced CouchDB document carries
+the marker and ordered membership, and a no-change relaunch leaves
+the document's updatedAt unchanged); e2e 08 updated for the new
+first-run settled state; web pytest suite covers the pinned
+listing, the marker surviving web writes, and the read-only API.
+
 * v16: mini player bar is 50% taller
 <2026-12-02 Wed>
 

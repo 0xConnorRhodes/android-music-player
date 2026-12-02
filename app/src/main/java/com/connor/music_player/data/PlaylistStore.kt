@@ -126,8 +126,47 @@ class PlaylistStore(context: Context) {
     fun delete(id: String) =
         edit(id) { it.copy(deleted = true) }
 
+    /**
+     * Maintain the Recently Added dynamic playlist. Writes ONLY when
+     * the ordered membership (or name/marker/deleted state) actually
+     * changed: an unchanged rescan returns false and leaves updatedAt
+     * and the dirty set untouched, so there is no sync churn. The
+     * phone is the single writer; a copy deleted elsewhere is
+     * recreated by the next call (the tombstone differs, so it writes).
+     */
+    fun upsertRecentlyAdded(trackIds: List<String>): Boolean {
+        val current = byId(RecentlyAdded.PLAYLIST_ID)
+        if (current != null && !current.deleted &&
+            current.name == RecentlyAdded.PLAYLIST_NAME &&
+            current.dynamic == RecentlyAdded.DYNAMIC &&
+            current.trackIds == trackIds
+        ) {
+            return false
+        }
+        val next = Playlist(
+            id = RecentlyAdded.PLAYLIST_ID,
+            name = RecentlyAdded.PLAYLIST_NAME,
+            trackIds = trackIds,
+            updatedAt = nowIso(),
+            deleted = false,
+            dynamic = RecentlyAdded.DYNAMIC
+        )
+        val all = _playlists.value
+        mutate(
+            if (all.any { it.id == next.id }) all.map { if (it.id == next.id) next else it }
+            else all + next,
+            dirty + next.id
+        )
+        return true
+    }
+
     /** Apply a remote (CouchDB) version when it wins the reconcile. */
     fun applyRemote(playlist: Playlist) {
+        // Recently Added is phone-maintained: a remote copy (including
+        // a tombstone from another client) never overwrites local
+        // state. The next rescan recreates or refreshes the document
+        // through the normal push.
+        if (RecentlyAdded.isReserved(playlist.id)) return
         val current = _playlists.value
         val next = if (current.any { it.id == playlist.id }) {
             current.map { if (it.id == playlist.id) playlist else it }
@@ -145,6 +184,10 @@ class PlaylistStore(context: Context) {
     fun dirtyPlaylists(): List<Playlist> = _playlists.value.filter { it.id in dirty }
 
     private fun edit(id: String, change: (Playlist) -> Playlist) {
+        // Every local edit flow (rename, add, remove, move, delete)
+        // funnels through here: the reserved dynamic playlist is
+        // excluded from all of them.
+        if (RecentlyAdded.isReserved(id)) return
         val current = _playlists.value
         val target = current.firstOrNull { it.id == id } ?: return
         val next = change(target).copy(updatedAt = nowIso())

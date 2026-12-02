@@ -168,7 +168,9 @@ fun AddToPlaylistSheet(track: Track, onDismiss: () -> Unit) {
             // "New playlist" row below it is always fully on screen, no
             // matter how many playlists exist. A plain Column here pushed
             // that row below the sheet fold (see 01-library.sh).
-            val live = playlists.filter { !it.deleted }
+            // The dynamic Recently Added playlist is not an edit
+            // target: it never appears as an add destination.
+            val live = playlists.filter { !it.deleted && !com.connor.music_player.data.RecentlyAdded.isDynamic(it) }
             LazyColumn(Modifier.weight(1f, fill = false)) {
                 items(live, key = { it.id }) { playlist ->
                     Row(
@@ -262,7 +264,9 @@ fun PlaylistsTab(
     val playlists by app.playlists.playlists.collectAsState()
     val loaded by app.playlists.loaded.collectAsState()
     var creating by remember { mutableStateOf(false) }
+    // Recently Added pinned at the top, then the stored playlists.
     val live = playlists.filter { !it.deleted }
+        .sortedByDescending { com.connor.music_player.data.RecentlyAdded.isDynamic(it) }
 
     Box(modifier.fillMaxSize()) {
         when {
@@ -353,10 +357,13 @@ private fun PlaylistRow(playlist: Playlist, onOpen: () -> Unit) {
                         )
                     }
                 })
-                DropdownMenuItem(text = { Text("Rename") },
-                    onClick = { menuOpen = false; renaming = true })
-                DropdownMenuItem(text = { Text("Delete") },
-                    onClick = { menuOpen = false; deleting = true })
+                // Editing actions are hidden for the dynamic playlist.
+                if (!com.connor.music_player.data.RecentlyAdded.isDynamic(playlist)) {
+                    DropdownMenuItem(text = { Text("Rename") },
+                        onClick = { menuOpen = false; renaming = true })
+                    DropdownMenuItem(text = { Text("Delete") },
+                        onClick = { menuOpen = false; deleting = true })
+                }
             }
         }
     }
@@ -536,8 +543,11 @@ fun PlaylistDetailScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = { addSearchOpen = true }) {
-                        Icon(Icons.Filled.Add, contentDescription = "Add tracks")
+                    // No Add tracks for the dynamic playlist.
+                    if (playlist == null || !com.connor.music_player.data.RecentlyAdded.isDynamic(playlist)) {
+                        IconButton(onClick = { addSearchOpen = true }) {
+                            Icon(Icons.Filled.Add, contentDescription = "Add tracks")
+                        }
                     }
                 },
                 modifier = Modifier.titlePullToSearch(pullState)
@@ -584,6 +594,27 @@ fun PlaylistDetailScreen(
                     key = { index, id -> "$index:$id" }
                 ) { index, id ->
                     val track = app.library.track(id)
+                    val playFromHere: () -> Unit = {
+                        val ids = playlist.trackIds.filter { app.library.track(it) != null }
+                        app.player.playQueue(
+                            ids, ids.indexOf(id),
+                            QueueContext(QueueContextType.PLAYLIST, playlist.name, playlist.id)
+                        )
+                    }
+                    if (com.connor.music_player.data.RecentlyAdded.isDynamic(playlist)) {
+                        // Dynamic playlist: plain rows only. No swipe to
+                        // remove, no drag handle, no reorder.
+                        if (track != null) {
+                            TrackRow(track = track, subtitle = track.artist, onTap = playFromHere)
+                        } else {
+                            Text(
+                                id.substringAfterLast('/'),
+                                Modifier.padding(16.dp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        return@itemsIndexed
+                    }
                     val dismissState = rememberSwipeToDismissBoxState(
                         confirmValueChange = { value ->
                             if (value != SwipeToDismissBoxValue.Settled) {
@@ -610,17 +641,7 @@ fun PlaylistDetailScreen(
                                     TrackRow(
                                         track = track,
                                         subtitle = track.artist,
-                                        onTap = {
-                                            val ids = playlist.trackIds
-                                                .filter { app.library.track(it) != null }
-                                            app.player.playQueue(
-                                                ids, ids.indexOf(id),
-                                                QueueContext(
-                                                    QueueContextType.PLAYLIST,
-                                                    playlist.name, playlist.id
-                                                )
-                                            )
-                                        },
+                                        onTap = playFromHere,
                                         modifier = Modifier.weight(1f)
                                     )
                                 } else {

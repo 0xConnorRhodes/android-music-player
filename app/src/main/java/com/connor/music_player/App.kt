@@ -155,6 +155,12 @@ class App : Application() {
         if (!root.isDirectory || !root.canRead()) return
         val scan = runCatching { library.scan(root) }.getOrNull()
             ?: return
+        // Recently Added, maintained here after each rescan: the scan
+        // merged the firstSeen map, so the top-50 membership is a pure
+        // read. upsert writes only when membership changed, and the
+        // syncPlaylists below pushes it through the normal path.
+        val recentlyChanged = playlists.upsertRecentlyAdded(library.recentlyAddedTrackIds(scan.tracks))
+        android.util.Log.i("MusicPlayer", "rescan: recentlyAdded changed=$recentlyChanged tracks=${scan.tracks.size}")
         sync.publishCatalog(scan, treeUri)
         sync.syncPlaylists()
     }

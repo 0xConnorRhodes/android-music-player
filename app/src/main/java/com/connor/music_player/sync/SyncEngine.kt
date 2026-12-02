@@ -84,6 +84,9 @@ class SyncEngine(
         put("updatedAt", p.updatedAt)
         put("deleted", p.deleted)
         put("device", deviceName())
+        // Machine-maintained marker (Recently Added): present only on
+        // the dynamic playlist, so every client can recognize it.
+        if (p.dynamic != null) put("dynamic", p.dynamic)
     }
 
     private fun docToPlaylist(doc: JSONObject): Playlist {
@@ -93,7 +96,8 @@ class SyncEngine(
             name = doc.optString("name"),
             trackIds = List(ids.length()) { ids.optString(it) },
             updatedAt = doc.optString("updatedAt"),
-            deleted = doc.optBoolean("deleted")
+            deleted = doc.optBoolean("deleted"),
+            dynamic = if (doc.isNull("dynamic")) null else doc.optString("dynamic").ifEmpty { null }
         )
     }
 

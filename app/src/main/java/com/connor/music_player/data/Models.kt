@@ -83,13 +83,16 @@ data class Album(
     val artworkPath: String? get() = tracks.firstOrNull { it.artworkPath != null }?.artworkPath
 }
 
-/** A playlist. [id] is a UUID; [trackIds] are track relPaths, in order. */
+/** A playlist. [id] is a UUID (or the reserved Recently Added id);
+ *  [trackIds] are track relPaths, in order. [dynamic] marks a
+ *  machine-maintained playlist (Recently Added); null for user ones. */
 data class Playlist(
     val id: String,
     val name: String,
     val trackIds: List<String> = emptyList(),
     val updatedAt: String = "",
-    val deleted: Boolean = false
+    val deleted: Boolean = false,
+    val dynamic: String? = null
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -97,6 +100,7 @@ data class Playlist(
         put("trackIds", JSONArray(trackIds))
         put("updatedAt", updatedAt)
         put("deleted", deleted)
+        put("dynamic", dynamic ?: JSONObject.NULL)
     }
 
     companion object {
@@ -107,7 +111,8 @@ data class Playlist(
                 name = o.optString("name"),
                 trackIds = List(ids.length()) { ids.optString(it) },
                 updatedAt = o.optString("updatedAt"),
-                deleted = o.optBoolean("deleted")
+                deleted = o.optBoolean("deleted"),
+                dynamic = o.optStringOrNull("dynamic")
             )
         }
     }

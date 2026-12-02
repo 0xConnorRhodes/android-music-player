@@ -6,10 +6,11 @@
 # list when it returns.
 #
 # Legs:
-#   1. First run (fresh data): the empty state may only appear AFTER the
-#      first real load completes; before that the tab shows a loading
-#      spinner (a genuinely empty first-ever library legitimately ends
-#      on the empty note once the first sync attempt settles).
+#   1. First run (fresh data): the settled state may only appear AFTER
+#      the first real load completes; before that the tab shows a
+#      loading spinner. (The settled state used to be the empty note;
+#      since Recently Added shipped, the first rescan of a granted
+#      folder creates that playlist, so it is the settled marker now.)
 #   2. Create a local playlist, force-stop, relaunch OFFLINE with a
 #      screenrecord running: the cached playlist is on screen in the
 #      first dump (proven local - sync cannot run), and the empty-state
@@ -78,10 +79,13 @@ adb_e shell "run-as $PKG sh -c 'mkdir -p files && echo infra-music_player_e2e > 
 e2e_launch "$PKG/.MainActivity"
 e2e_wait_text "Playlists" 30
 e2e_grant_tree_via_picker "Tap to choose the music folder" "Music"
-# The first sync attempt (empty scratch DB) settles the loaded gate; the
-# empty note appearing at all proves the gate opened and the app is
-# talking to the scratch database.
-e2e_wait_text "No playlists yet" 40
+# The first sync attempt (empty scratch DB) settles the loaded gate.
+# Since Recently Added shipped, a granted folder's first rescan
+# creates that dynamic playlist, so the settled first-run state is
+# "Recently Added" on the tab, not the empty note: its appearing
+# proves the gate opened, the scan ran, and the app is talking to
+# the scratch database.
+e2e_wait_text "Recently Added" 40
 e2e_screenshot 00-first-run-loaded-empty
 
 # IME text injection intermittently drops the tail of a long string (one

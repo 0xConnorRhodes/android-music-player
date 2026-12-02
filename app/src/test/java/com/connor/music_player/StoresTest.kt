@@ -74,6 +74,54 @@ class PlaylistStoreTest {
     }
 
     @Test
+    fun recentlyAddedUpsertWritesOnlyOnChange() {
+        val store = newStore()
+        store.awaitDiskLoad()
+        assertTrue(store.upsertRecentlyAdded(listOf("a.mp3", "b.mp3")))
+        val created = store.byId(com.connor.music_player.data.RecentlyAdded.PLAYLIST_ID)!!
+        assertEquals("Recently Added", created.name)
+        assertEquals("recentlyAdded", created.dynamic)
+        assertEquals(listOf("a.mp3", "b.mp3"), created.trackIds)
+        assertTrue(store.live().contains(created))
+        assertTrue(store.dirtyPlaylists().any { it.id == created.id })
+        store.markClean(created.id)
+
+        // Same ordered membership: no write, no updatedAt churn, not dirty.
+        assertFalse(store.upsertRecentlyAdded(listOf("a.mp3", "b.mp3")))
+        assertEquals(created.updatedAt, store.byId(created.id)?.updatedAt)
+        assertFalse(store.dirtyPlaylists().any { it.id == created.id })
+
+        // Reordered membership IS a change.
+        assertTrue(store.upsertRecentlyAdded(listOf("b.mp3", "a.mp3")))
+        assertEquals(listOf("b.mp3", "a.mp3"), store.byId(created.id)?.trackIds)
+        // And it survives a reload, marker included.
+        val reloaded = newStore()
+        reloaded.awaitDiskLoad()
+        assertEquals("recentlyAdded", reloaded.byId(created.id)?.dynamic)
+        assertEquals(listOf("b.mp3", "a.mp3"), reloaded.byId(created.id)?.trackIds)
+    }
+
+    @Test
+    fun recentlyAddedExcludesLocalEditsAndRemoteOverwrite() {
+        val store = newStore()
+        store.awaitDiskLoad()
+        store.upsertRecentlyAdded(listOf("a.mp3"))
+        val id = com.connor.music_player.data.RecentlyAdded.PLAYLIST_ID
+        val before = store.byId(id)!!
+
+        store.rename(id, "Hacked")
+        store.addTrack(id, "x.mp3")
+        store.removeTrackAt(id, 0)
+        store.delete(id)
+        assertEquals(before, store.byId(id))
+        assertTrue(store.live().any { it.id == id })
+
+        // A remote tombstone / edit never overwrites the phone's copy.
+        store.applyRemote(before.copy(name = "Remote", deleted = true, updatedAt = "2999-01-01T00:00:00Z"))
+        assertEquals(before, store.byId(id))
+    }
+
+    @Test
     fun persistenceSurvivesReload() {
         val store = newStore()
         val a = store.create("Alpha")

@@ -54,7 +54,21 @@ class LibraryStore(private val context: Context) {
     val scanning: StateFlow<Boolean> = _scanning
 
     private val indexFile: File get() = File(context.filesDir, "library-index.json")
+    private val firstSeenFile: File get() = File(context.filesDir, "first-seen.json")
     private val artDir: File get() = File(context.filesDir, "art").apply { mkdirs() }
+
+    /** relPath -> firstSeenMs (see RecentlyAdded). Null until loaded;
+     *  a null map at merge time means "no map on disk", which is the
+     *  first-run seed signal, so load failure must stay null, not empty. */
+    @Volatile private var firstSeen: Map<String, Long>? = null
+    @Volatile private var firstSeenLoaded = false
+
+    /** The current firstSeen map, or empty before the first scan. */
+    fun firstSeenMap(): Map<String, Long> = firstSeen ?: emptyMap()
+
+    /** Recently Added membership for [tracks] (defaults to the index). */
+    fun recentlyAddedTrackIds(tracks: List<Track> = _tracks.value): List<String> =
+        RecentlyAdded.trackIds(firstSeenMap(), tracks)
 
     init {
         // Background index load (cold-start gardening, Podcasts pattern):
@@ -166,6 +180,17 @@ class LibraryStore(private val context: Context) {
             )
             _tracks.value = sorted
             persistIndex(sorted)
+            // firstSeen merge, inside the rescan: new tracks stamped
+            // now, existing stamps kept, removed tracks dropped. The
+            // merged map persists alongside the index (its own file,
+            // same write-then-rename discipline).
+            val merged = RecentlyAdded.mergeFirstSeen(
+                ensureFirstSeenLoaded(), sorted, System.currentTimeMillis()
+            )
+            if (merged != firstSeen) {
+                firstSeen = merged
+                persistFirstSeen(merged)
+            }
             ScanResult(sorted, removed.sorted(), changed)
         } finally {
             _scanning.value = false
@@ -290,6 +315,43 @@ class LibraryStore(private val context: Context) {
             List(arr.length()) { Track.fromJson(arr.getJSONObject(it)) }
         } catch (_: Exception) {
             null
+        }
+    }
+
+    /** Load the firstSeen map once, on the caller's (IO) thread.
+     *  Returns null when no map file exists: the first-run seed. */
+    private fun ensureFirstSeenLoaded(): Map<String, Long>? {
+        if (firstSeenLoaded) return firstSeen
+        firstSeenLoaded = true
+        firstSeen = try {
+            if (!firstSeenFile.isFile) null
+            else {
+                val o = org.json.JSONObject(firstSeenFile.readText())
+                val out = mutableMapOf<String, Long>()
+                val keys = o.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    out[k] = o.optLong(k)
+                }
+                out
+            }
+        } catch (_: Exception) {
+            null
+        }
+        return firstSeen
+    }
+
+    private fun persistFirstSeen(map: Map<String, Long>) {
+        try {
+            val o = org.json.JSONObject()
+            map.forEach { (k, v) -> o.put(k, v) }
+            val tmp = File(context.filesDir, "first-seen.json.tmp")
+            tmp.writeText(o.toString())
+            if (!tmp.renameTo(firstSeenFile)) {
+                firstSeenFile.delete()
+                tmp.renameTo(firstSeenFile)
+            }
+        } catch (_: Exception) {
         }
     }
 

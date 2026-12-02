@@ -37,6 +37,15 @@ COUCH_PASS_FILE="${MUSIC_E2E_COUCH_PASS_FILE:-/tmp/music-e2e-couch-pass}"
 adb_e shell wm size reset >/dev/null 2>&1 || true
 adb_e shell wm density reset >/dev/null 2>&1 || true
 
+# Under host load the emulator can report booted before external
+# storage is writable; seeding then fails with Permission denied on
+# /sdcard/Music. Wait until /sdcard answers before the first seed.
+for i in $(seq 1 30); do
+    adb_e shell "mkdir -p /sdcard/Music" >/dev/null 2>&1 && break
+    sleep 2
+done
+adb_e shell "mkdir -p /sdcard/Music" >/dev/null
+
 seed() { # RELPATH TITLE FREQ
     local tmp="/tmp/e2e-music-recent-$3.mp3"
     ffmpeg -v error -y -f lavfi -i "sine=frequency=$3:duration=30" \

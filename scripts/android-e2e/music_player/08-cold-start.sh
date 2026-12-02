@@ -47,6 +47,14 @@ adb_e shell wm density reset >/dev/null 2>&1 || true
 adb_e shell svc wifi enable >/dev/null 2>&1 || true
 adb_e shell svc data enable >/dev/null 2>&1 || true
 
+# Under host load the emulator can report booted before external
+# storage is writable (Permission denied on /sdcard/Music). Wait
+# until /sdcard answers before seeding, same as 14.
+for i in $(seq 1 30); do
+    adb_e shell "mkdir -p /sdcard/Music" >/dev/null 2>&1 && break
+    sleep 2
+done
+
 seed() { # RELPATH TITLE ARTIST ALBUM TRACKNO FREQ
     if adb_e shell "test -f '/sdcard/Music/$1'"; then return 0; fi
     local tmp="/tmp/e2e-music-coldstart-$5.mp3"

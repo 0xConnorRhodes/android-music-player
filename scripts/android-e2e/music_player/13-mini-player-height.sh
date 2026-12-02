@@ -33,7 +33,8 @@ fi
 # with the live density. Also record the Pause button height.
 measure_bar() { # LABEL
     local label="$1" density dpi
-    density=$(adb_e shell getprop ro.sf.lcd_density | tr -d '\r'); dpi=${density:-420}
+    density=$(adb_e shell wm density | grep -oE '[0-9]+' | tail -1); dpi=${density:-420}
+    echo "wm density=$dpi"
     e2e_dump > "$E2E_OUT/mini-dump-$label.xml"
     python3 - "$E2E_OUT/mini-dump-$label.xml" "$dpi" <<'PYEOF'
 import re, sys
@@ -49,7 +50,9 @@ for m in re.finditer(r"<node [^>]*>", xml):
     if dm and dm.group(1) in ("Pause", "Play"): pause = b
 if pause is None: sys.exit("FAIL: no Pause/Play node for mini player")
 cx, cy = (pause[0]+pause[2])//2, (pause[1]+pause[3])//2
-pause_h_dp = (pause[3]-pause[1]) * 160.0 / dpi
+# Pause desc is on the icon; the tap target is the Button node around it.
+btns = [b for b in nodes if b[0] <= cx <= b[2] and b[1] <= cy <= b[3] and (b[3]-b[1]) > pause[3]-pause[1] and (b[3]-b[1]) < 260]
+pause_h_dp = ((min(btns, key=lambda b: b[3]-b[1])[3]-min(btns, key=lambda b: b[3]-b[1])[1]) * 160.0 / dpi) if btns else (pause[3]-pause[1]) * 160.0 / dpi
 cands = [b for b in nodes if b[0] <= cx <= b[2] and b[1] <= cy <= b[3] and (b[2]-b[0]) > 600 and (b[3]-b[1]) > pause[3]-pause[1]]
 if not cands: sys.exit("FAIL: no container node for mini player row")
 row = min(cands, key=lambda b: b[3]-b[1])

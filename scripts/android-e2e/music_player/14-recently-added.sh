@@ -125,12 +125,28 @@ e2e_tap_desc "Back"; sleep 1
 e2e_wait_gone "Epsilon Tone" 15
 
 # --- leg 3: a normal playlist still creates, edits, and syncs --------------
-e2e_tap_desc "New playlist"
-e2e_wait_text "Playlist name" 15
-e2e_tap_text "Playlist name"
-sleep 1
-adb_e shell input text 'Normal%sMix' >/dev/null; sleep 1
-e2e_tap_text "Save"
+# Same type-verify-retry discipline as 08: `input text` races the
+# create dialog, so verify the typed name landed before tapping Save.
+create_named_playlist() { # TYPED-WITH-%s DISPLAY-NAME
+    local attempt
+    for attempt in 1 2 3 4 5; do
+        e2e_tap_desc "New playlist"
+        e2e_wait_text "Playlist name" 15
+        e2e_tap_text "Playlist name"
+        sleep 1
+        adb_e shell input text "$1" >/dev/null
+        sleep 1
+        if e2e_text_on_screen "$2"; then
+            e2e_tap_text "Save"
+            return 0
+        fi
+        echo "scenario: playlist name truncated (attempt $attempt), retrying" >&2
+        adb_e shell input keyevent BACK; sleep 1
+    done
+    echo "e2e: FAIL - could not type the playlist name" >&2
+    return 1
+}
+create_named_playlist 'Normal%sMix' 'Normal Mix'
 e2e_wait_text "Add tracks" 20
 e2e_tap_desc "Add tracks"
 e2e_wait_text "Search songs, albums, artists" 20

@@ -86,13 +86,21 @@ adb_e shell "run-as $PKG sh -c 'mkdir -p files && echo infra-music_player_e2e > 
 # --- leg 1: first run - empty state only after the first load --------------
 e2e_launch "$PKG/.MainActivity"
 # Under host load a system ANR dialog (Pixel Launcher / System UI)
-# can sit over the launched app and block the first wait; dismiss it
-# the way 14 does.
-if e2e_text_on_screen "isn't responding"; then
-    e2e_tap_text "Wait" || true
-    sleep 2
-fi
-e2e_wait_text "Playlists" 30
+# can appear at any point during the first wait and sit over the
+# app; poll for the tab bar and dismiss ANRs as they appear.
+wait_playlists() {
+    local i
+    for i in $(seq 1 30); do
+        e2e_text_on_screen "Playlists" && return 0
+        if e2e_text_on_screen "isn't responding"; then
+            e2e_tap_text "Wait" || true
+        fi
+        sleep 2
+    done
+    echo "e2e: FAIL - Playlists tab never appeared" >&2
+    return 1
+}
+wait_playlists
 e2e_grant_tree_via_picker "Tap to choose the music folder" "Music"
 # The first sync attempt (empty scratch DB) settles the loaded gate.
 # Since Recently Added shipped, a granted folder's first rescan

@@ -1,3 +1,28 @@
+* v18: mini player bar is 20% shorter
+<2026-12-02 Wed>
+
+The v16 mini player bar was taller than Connor wants. Its row is
+91dp, down from 114dp (20% shorter). The album art scales with
+it, 84dp to 67dp, and the play/pause button is a 58dp tap target
+(the 36dp icon is unchanged). Content stays vertically centered.
+Text sizes, the 3dp progress line, the queue badge and its tap,
+tap-to-open, and the drag-to-expand gesture are unchanged.
+Nothing else in the app changed.
+
+Tests: e2e 13-mini-player-height updated to the new height and
+passing in both postures: 90.9dp folded and 91.3dp unfolded
+(height derived as 2*(center-top) as before; pause target 58.2dp
+folded, 58.0dp unfolded). Screenshots in both postures were
+read: shorter bar, smaller art, no clipping, status bar legible
+(the scenario asserts it, including after a fold/unfold cycle).
+Neighboring 02-playback (mini player queue button) passed.
+12-two-finger-tap-toggle reached its unfolded pulse leg with no
+failure assertion in a standalone run but did not finish before
+timing out under concurrent e2e load on the ThinkPad, and a
+later rerun flaked early at the Albums tab navigation, before
+any mini player interaction; the two-finger gesture lives on
+the full player art, which this change does not touch.
+
 * v17: Recently Added, a dynamic playlist backed by CouchDB
 <2026-12-02 Wed>
 

@@ -85,6 +85,13 @@ adb_e shell "run-as $PKG sh -c 'mkdir -p files && echo infra-music_player_e2e > 
 
 # --- leg 1: first run - empty state only after the first load --------------
 e2e_launch "$PKG/.MainActivity"
+# Under host load a system ANR dialog (Pixel Launcher / System UI)
+# can sit over the launched app and block the first wait; dismiss it
+# the way 14 does.
+if e2e_text_on_screen "isn't responding"; then
+    e2e_tap_text "Wait" || true
+    sleep 2
+fi
 e2e_wait_text "Playlists" 30
 e2e_grant_tree_via_picker "Tap to choose the music folder" "Music"
 # The first sync attempt (empty scratch DB) settles the loaded gate.

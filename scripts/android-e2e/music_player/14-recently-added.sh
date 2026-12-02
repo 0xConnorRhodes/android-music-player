@@ -119,7 +119,10 @@ e2e_assert_status_bar_legible "$E2E_OUT/02-recently-added-detail-folded.png"
 e2e_tap_text "Play"
 e2e_wait_text "Pause" 20
 echo "playback from Recently Added OK"
-adb_e shell input keyevent BACK; sleep 1
+# Leave via the top-bar Back arrow: a system BACK from a detail
+# reached through the create flow can finish the activity instead.
+e2e_tap_desc "Back"; sleep 1
+e2e_wait_gone "Zeta Tone" 15
 
 # --- leg 3: a normal playlist still creates, edits, and syncs --------------
 e2e_tap_desc "New playlist"
@@ -139,7 +142,8 @@ adb_e shell input keyevent BACK; sleep 1
 e2e_wait_text "Normal Mix" 15
 e2e_assert_text "1 tracks"
 e2e_screenshot 03-normal-playlist-detail-folded
-adb_e shell input keyevent BACK; sleep 1
+e2e_tap_desc "Back"; sleep 1
+e2e_wait_text "Normal Mix" 15
 # Pinned: Recently Added above Normal Mix on the tab.
 assert_order "Recently Added" "Normal Mix"
 e2e_screenshot 04-playlists-pinned-folded
@@ -154,7 +158,8 @@ e2e_wait_text "Zeta Tone" 20
 assert_order "Zeta Tone" "Epsilon Tone" "Delta Tone"
 e2e_screenshot 05-recently-added-detail-unfolded
 e2e_assert_status_bar_legible "$E2E_OUT/05-recently-added-detail-unfolded.png"
-adb_e shell input keyevent BACK; sleep 1
+e2e_tap_desc "Back"; sleep 1
+e2e_wait_gone "Zeta Tone" 15
 adb_e shell wm size reset >/dev/null 2>&1 || true
 adb_e shell wm density reset >/dev/null 2>&1 || true
 sleep 2
@@ -172,7 +177,7 @@ e2e_wait_text "Eta Tone" 30
 assert_order "Eta Tone" "Zeta Tone" "Epsilon Tone" "Delta Tone"
 e2e_screenshot 06-recently-added-after-new-file-folded
 e2e_assert_status_bar_legible "$E2E_OUT/06-recently-added-after-new-file-folded.png"
-adb_e shell input keyevent BACK; sleep 1
+e2e_tap_desc "Back"; sleep 1
 
 fetch_doc() {
     curl -s -u "connor:$(cat "$COUCH_PASS_FILE")" \

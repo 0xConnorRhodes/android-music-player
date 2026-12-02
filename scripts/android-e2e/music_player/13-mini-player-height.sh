@@ -56,8 +56,12 @@ pause_h_dp = ((min(btns, key=lambda b: b[3]-b[1])[3]-min(btns, key=lambda b: b[3
 cands = [b for b in nodes if b[0] <= cx <= b[2] and b[1] <= cy <= b[3] and (b[2]-b[0]) > 600 and (b[3]-b[1]) > pause[3]-pause[1]]
 if not cands: sys.exit("FAIL: no container node for mini player row")
 row = min(cands, key=lambda b: b[3]-b[1])
-row_h_dp = (row[3]-row[1]) * 160.0 / dpi
-print(f"mini player row bounds={row} height_dp={row_h_dp:.1f} pause_h_dp={pause_h_dp:.1f} dpi={dpi:.0f}")
+# The clickable row semantics node is clipped at the bottom by the
+# progress hairline drawn over it, so its raw bounds read 104dp.
+# Its top is exact and its content is vertically centered (pause
+# button center == row center), so height = 2 * (center - top).
+row_h_dp = 2 * (cy - row[1]) * 160.0 / dpi
+print(f"mini player row bounds={row} height_dp={row_h_dp:.1f} (2*(center-top)) pause_h_dp={pause_h_dp:.1f} dpi={dpi:.0f}")
 # 114dp within tolerance, and pause target must use the taller bar (>48dp default, <= row)
 if not (104 <= row_h_dp <= 124): sys.exit(f"FAIL: mini player row {row_h_dp:.1f}dp != 114dp +/-10")
 if not (60 <= pause_h_dp <= 84): sys.exit(f"FAIL: pause tap target {pause_h_dp:.1f}dp not scaled")

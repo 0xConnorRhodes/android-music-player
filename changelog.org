@@ -1,4 +1,4 @@
-* Playlist detail rows play when tapped after a cold start
+* Playlist detail rows play when tapped after a cold start (v19)
 <2026-12-03 Thu>
 
 Opening a playlist right after launching the app (Recently Added

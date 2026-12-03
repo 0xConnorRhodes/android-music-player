@@ -155,3 +155,21 @@ fun JSONObject.optFloatOrNull(key: String): Float? =
 /** ISO-8601 UTC timestamp for sync documents. */
 fun nowIso(): String =
     java.time.format.DateTimeFormatter.ISO_INSTANT.format(java.time.Instant.now())
+
+/**
+ * The play queue for tapping one row of a playlist detail: the
+ * playlist's ids that resolve against the library ([resolvable]),
+ * in shown order, paired with the tapped id's index in that queue.
+ * Null when the tapped id does not resolve: nothing to start, and
+ * the caller leaves playback alone. Pure, so unit tests pin the
+ * mapping the detail screen's rows use.
+ */
+fun playQueueForTap(
+    trackIds: List<String>,
+    tappedId: String,
+    resolvable: Set<String>
+): Pair<List<String>, Int>? {
+    val ids = trackIds.filter { it in resolvable }
+    val index = ids.indexOf(tappedId)
+    return if (index >= 0) ids to index else null
+}

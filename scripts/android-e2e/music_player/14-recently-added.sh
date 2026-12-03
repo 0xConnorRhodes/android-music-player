@@ -9,6 +9,9 @@
 #   2. Its row menu offers Play but NOT Rename/Delete, and its detail
 #      screen has NO "Add tracks" action and no Reorder handles. Play
 #      from the detail starts playback (mini player Pause appears).
+#      Tapping a track ROW (not just the header Play) also starts
+#      playback, of the tapped track: the queue page's Now playing
+#      marker sits on the tapped row.
 #   3. A normal playlist still works: create "Normal Mix", its detail
 #      HAS "Add tracks", add Delta to it, and it syncs to the scratch
 #      CouchDB. On the tab, Recently Added stays pinned above it.
@@ -20,6 +23,12 @@
 #      with no library change, and the doc's updatedAt is unchanged
 #      (no churn). Screenshots in folded and unfolded postures, with
 #      status-bar legibility asserted on each.
+#   6. Cold start straight into the detail: force-stop, relaunch, and
+#      open Recently Added the moment the tab shows it (the playlist
+#      snapshot lands before the library index finishes loading).
+#      The rows must resolve to real track rows on their own once the
+#      index lands, without leaving the screen, and a row tap then
+#      plays (the dead-rows fix).
 #
 # Sync isolation follows 08: a scratch database (infra-music_player_e2e)
 # via the debug e2e_couch_db marker, deleted at the end, and pm clear
@@ -100,6 +109,43 @@ assert_absent() { # TEXT
     echo "absent OK: $1"
 }
 
+assert_now_playing_on() { # TITLE - the queue page's "Now playing"
+    # marker must share the named track's row band.
+    e2e_dump > "$E2E_OUT/now-playing-dump.xml"
+    python3 - "$E2E_OUT/now-playing-dump.xml" "$1" <<'PYEOF'
+import re, sys
+xml = open(sys.argv[1]).read()
+title = sys.argv[2]
+def center_y(pred):
+    for m in re.finditer(r"<node [^>]*>", xml):
+        tag = m.group(0)
+        if pred(tag):
+            bm = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', tag)
+            if bm: return (int(bm.group(2)) + int(bm.group(4))) // 2
+    return None
+ty = center_y(lambda t: f'text="{title}"' in t)
+ny = center_y(lambda t: 'content-desc="Now playing"' in t)
+if ty is None: sys.exit(f"FAIL: title not on queue page: {title}")
+if ny is None: sys.exit("FAIL: no Now playing marker on queue page")
+if abs(ny - ty) > 120: sys.exit(f"FAIL: Now playing on the wrong row (title y={ty}, marker y={ny})")
+print(f"now playing OK: {title}")
+PYEOF
+}
+
+wait_exact_title() { # TITLE TIMEOUT_S - poll until a node whose text
+    # IS the title exists (only a resolved track row shows the bare
+    # title; the dead-row fallback shows the raw file name instead).
+    local title="$1" timeout="${2:-20}" waited=0
+    while true; do
+        if e2e_dump | grep -qF "text=\"$title\""; then return 0; fi
+        if [ "$waited" -ge "$timeout" ]; then
+            echo "FAIL: rows never resolved to track rows (no exact title: $title)" >&2
+            return 1
+        fi
+        sleep 1; waited=$((waited + 1))
+    done
+}
+
 # Under concurrent host load the Pixel Launcher ANR dialog can
 # appear over the freshly launched app (the runner dismisses ANRs
 # once before the scenario, not after our launches). Tap Wait and
@@ -138,6 +184,19 @@ assert_absent "Reorder"
 assert_order "Zeta Tone" "Epsilon Tone" "Delta Tone"
 e2e_screenshot 02-recently-added-detail-folded
 e2e_assert_status_bar_legible "$E2E_OUT/02-recently-added-detail-folded.png"
+# Row tap (the dead-rows fix): tapping the Epsilon ROW, not the
+# header Play, starts playback of Epsilon with the list queued in
+# shown order. The queue page marks the playing row "Now playing".
+e2e_tap_text "Epsilon Tone"
+e2e_wait_text "Pause" 20
+e2e_tap_desc "Up Next queue"
+e2e_wait_text "Up Next" 20
+assert_now_playing_on "Epsilon Tone"
+e2e_tap_text "Back to player"
+e2e_wait_text "Repeat one" 20
+e2e_tap_text "Close player"
+e2e_wait_text "Zeta Tone" 20
+echo "row tap from Recently Added OK"
 # Play from the detail, through the normal playback path.
 e2e_tap_text "Play"
 e2e_wait_text "Pause" 20
@@ -260,6 +319,24 @@ fetch_doc > "$E2E_OUT/recently-added-doc-2.json"
 UPDATED_AT_2=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["updatedAt"])' "$E2E_OUT/recently-added-doc-2.json")
 [ "$UPDATED_AT_1" = "$UPDATED_AT_2" ] || { echo "FAIL: updatedAt churned on a no-change rescan: $UPDATED_AT_1 -> $UPDATED_AT_2"; exit 1; }
 echo "change-only write OK: updatedAt stable at $UPDATED_AT_2"
+
+# --- leg 6: cold start straight into the detail ------------------------------
+# The playlist snapshot lands before the library index on a cold
+# start. Open the detail the moment the tab shows Recently Added and
+# stay on it: the rows must resolve to real track rows by themselves
+# once the index lands (an exact-title node exists only on a track
+# row; the dead fallback shows the raw file name), and a row tap
+# must then play.
+adb_e shell am force-stop "$PKG"; sleep 1
+adb_e shell am start -n "$PKG/.MainActivity" >/dev/null
+dismiss_anr
+e2e_wait_text "Recently Added" 40
+e2e_tap_text "Recently Added"
+wait_exact_title "Eta Tone" 30
+e2e_tap_text "Delta Tone"
+e2e_wait_text "Pause" 20
+echo "cold-start row resolution + tap OK"
+e2e_tap_desc "Back"; sleep 1
 
 # --- cleanup -------------------------------------------------------------------
 delcode=$(curl -s -o /dev/null -w '%{http_code}' -u "connor:$(cat "$COUCH_PASS_FILE")" -X DELETE "$COUCH")

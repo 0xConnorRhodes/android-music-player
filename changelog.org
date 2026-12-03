@@ -1,3 +1,31 @@
+* Playlist detail rows play when tapped after a cold start
+<2026-12-03 Thu>
+
+Opening a playlist right after launching the app (Recently Added
+was the one Connor hit) showed its tracks as plain file names,
+and tapping them did nothing. The playlist detail screen read
+its tracks out of the library store without subscribing to it:
+the screen composed from the instantly loaded playlist snapshot
+while the library index was still loading in the background, so
+every row missed its track and rendered as the non-clickable
+file-name fallback, and nothing recomposed the screen when the
+index landed. The screen now subscribes to the library index
+like the Albums and Artists screens, so its rows resolve as soon
+as the index is in. The row tap also goes through one pure
+mapping, playQueueForTap, which queues the playlist in shown
+order starting at the tapped track. Rows for tracks genuinely
+missing from the library still show the file name, as before,
+and the header Play button is unchanged.
+
+Tests: PlaylistTapPlayTest pins the tap mapping, including a
+Recently Added entry, an unresolvable middle entry dropping out
+with the start index adjusted, and an unresolvable tap playing
+nothing. E2E 14 (recently-added) gained two legs: tapping the
+Epsilon row in Recently Added plays that track (the queue page's
+Now playing marker sits on its row), and a cold start straight
+into the detail resolves the rows without leaving the screen and
+plays a tapped row.
+
 * v18: mini player bar is 20% shorter
 <2026-12-02 Wed>
 

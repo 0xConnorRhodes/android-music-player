@@ -63,6 +63,7 @@ import com.connor.music_player.data.Playlist
 import com.connor.music_player.data.QueueContext
 import com.connor.music_player.data.QueueContextType
 import com.connor.music_player.data.Track
+import com.connor.music_player.data.playQueueForTap
 import kotlinx.coroutines.launch
 
 /** Shared track row: artwork, title over artist, duration, and the
@@ -531,6 +532,15 @@ fun PlaylistDetailScreen(
     val app = App.get()
     val playlists by app.playlists.playlists.collectAsState()
     val playlist = playlists.firstOrNull { it.id == playlistId }
+    // Subscribe to the library index, like the Albums and Artists
+    // screens: rows resolve their tracks from it, and it loads in
+    // the background after a cold start. Without this subscription
+    // the screen composed from the instantly loaded playlist
+    // snapshot never recomposed when the index landed, so every row
+    // stayed on the non-clickable file-name fallback (the Recently
+    // Added dead-rows bug).
+    val libraryTracks by app.library.tracks.collectAsState()
+    val trackById = remember(libraryTracks) { libraryTracks.associateBy { it.relPath } }
     var addSearchOpen by remember { mutableStateOf(false) }
     Scaffold(
         topBar = {
@@ -570,7 +580,7 @@ fun PlaylistDetailScreen(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
             ) {
                 Button(onClick = {
-                    val ids = playlist.trackIds.filter { app.library.track(it) != null }
+                    val ids = playlist.trackIds.filter { it in trackById }
                     if (ids.isNotEmpty()) {
                         app.player.playQueue(
                             ids, 0,
@@ -593,13 +603,15 @@ fun PlaylistDetailScreen(
                     playlist.trackIds,
                     key = { index, id -> "$index:$id" }
                 ) { index, id ->
-                    val track = app.library.track(id)
+                    val track = trackById[id]
                     val playFromHere: () -> Unit = {
-                        val ids = playlist.trackIds.filter { app.library.track(it) != null }
-                        app.player.playQueue(
-                            ids, ids.indexOf(id),
-                            QueueContext(QueueContextType.PLAYLIST, playlist.name, playlist.id)
-                        )
+                        playQueueForTap(playlist.trackIds, id, trackById.keys)
+                            ?.let { (ids, start) ->
+                                app.player.playQueue(
+                                    ids, start,
+                                    QueueContext(QueueContextType.PLAYLIST, playlist.name, playlist.id)
+                                )
+                            }
                     }
                     if (com.connor.music_player.data.RecentlyAdded.isDynamic(playlist)) {
                         // Dynamic playlist: plain rows only. No swipe to

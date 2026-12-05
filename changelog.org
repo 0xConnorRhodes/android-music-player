@@ -1,3 +1,25 @@
+* Play/pause gestures work on tracks with no album art
+<2026-12-04 Fri>
+
+On the player page, the double-tap and two-finger-tap play/pause
+gestures were attached only when the track had artwork: the whole
+gesture chain (the "Album art" semantics node and both pointer
+detectors) lived inside the artworkPath != null branch of the
+artwork pane's modifier, so on a track with no artwork the
+placeholder tile was dead to both gestures. The chain now hangs on
+the pane itself, so both gestures work identically with or without
+artwork. Nothing else changed: the long-press still opens the
+zoomable artwork viewer (its call sites no-op it when there is no
+artwork), and artwork rendering is untouched.
+
+Tests: ArtworkPaneGesturesTest gains artworkPath = null pins:
+double-tap toggles, two-finger tap toggles exactly once, single
+tap still a no-op. New e2e scenario 15 (no-art-gestures) plays a
+track with no cover and no embedded art and verifies the
+double-tap toggle and the two-finger-tap toggle back in both fold
+postures; scenario 11's fixture comment no longer claims the pane
+only exists with artwork.
+
 * Playlist detail rows play when tapped after a cold start (v19)
 <2026-12-03 Thu>
 

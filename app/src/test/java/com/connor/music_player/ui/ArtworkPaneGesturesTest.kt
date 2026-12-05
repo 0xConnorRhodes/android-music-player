@@ -32,7 +32,10 @@ import org.robolectric.annotation.Config
  * as a real multi-touch injection on the pane, which must toggle
  * exactly once: a second toggle would mean the tap detector also read
  * the gesture as a double-tap, and a long-press would mean it read it
- * as a hold.
+ * as a hold. The double-tap, two-finger tap, and single tap are then
+ * pinned again with artworkPath = null: the gestures hang on the pane
+ * itself, so a track with no artwork (only the placeholder tile
+ * renders) takes them exactly the same.
  */
 @RunWith(AndroidJUnit4::class)
 // Plain Application: the app's App.onCreate builds a PlayerConnection whose
@@ -46,13 +49,16 @@ class ArtworkPaneGesturesTest {
     private var toggles = 0
     private var longPresses = 0
 
-    private fun setContent(playing: Boolean = false) {
+    private fun setContent(
+        playing: Boolean = false,
+        artworkPath: String? = "/no/such/cover.jpg"
+    ) {
         toggles = 0
         longPresses = 0
         rule.setContent {
             MaterialTheme {
                 ArtworkPane(
-                    artworkPath = "/no/such/cover.jpg",
+                    artworkPath = artworkPath,
                     title = "T",
                     modifier = Modifier.fillMaxSize(),
                     playing = playing,
@@ -117,6 +123,42 @@ class ArtworkPaneGesturesTest {
     @Test
     fun `single tap is still a no-op`() {
         setContent()
+        art().performTouchInput { click() }
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        assertEquals(0, toggles)
+        assertEquals(0, longPresses)
+    }
+
+    @Test
+    fun `double tap toggles play pause with no artwork`() {
+        setContent(playing = true, artworkPath = null)
+        art().performTouchInput { doubleClick() }
+        rule.waitForIdle()
+        assertEquals(1, toggles)
+        assertEquals(0, longPresses)
+    }
+
+    @Test
+    fun `two finger tap toggles play pause exactly once with no artwork`() {
+        setContent(playing = true, artworkPath = null)
+        art().performTouchInput {
+            down(0, Offset(center.x - 100f, center.y))
+            down(1, Offset(center.x + 100f, center.y))
+            up(0)
+            up(1)
+        }
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        assertEquals(1, toggles)
+        assertEquals(0, longPresses)
+    }
+
+    @Test
+    fun `single tap is still a no-op with no artwork`() {
+        setContent(artworkPath = null)
         art().performTouchInput { click() }
         rule.waitForIdle()
         rule.mainClock.advanceTimeBy(1_000)

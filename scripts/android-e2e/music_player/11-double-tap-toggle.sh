@@ -50,10 +50,11 @@ if ! adb_e shell "test -f '/sdcard/Music/E2E Artist/First Album/01 - Alpha Tone.
     seed "E2E Artist/First Album/01 - Alpha Tone.mp3" "Alpha Tone" "E2E Artist" "First Album" 1 440
     seed "E2E Artist/First Album/02 - Beta Tone.mp3" "Beta Tone" "E2E Artist" "First Album" 2 550
 fi
-# The album art pane (and its gestures) only exist when the track has
-# artwork: a cover.jpg in the album folder is what the scanner picks up
-# (09-player-changes' fixture). Seeded separately from the mp3s so a
-# kept emulator that already has the tones but no cover gets the cover.
+# This scenario exercises the with-artwork path: a cover.jpg in the
+# album folder is what the scanner picks up (09-player-changes'
+# fixture); the no-artwork path is 15-no-art-gestures. Seeded
+# separately from the mp3s so a kept emulator that already has the
+# tones but no cover gets the cover.
 if ! adb_e shell "test -f '/sdcard/Music/E2E Artist/First Album/cover.jpg'"; then
     ffmpeg -v error -y -f lavfi -i testsrc2=size=512x512 -frames:v 1 /tmp/e2e-cover.jpg
     adb_e push /tmp/e2e-cover.jpg "/sdcard/Music/E2E Artist/First Album/cover.jpg" >/dev/null

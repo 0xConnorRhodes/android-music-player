@@ -1,3 +1,39 @@
+* Cold-start commands wait for the library; queued result docs retry on their own
+
+<2026-12-05 Sat>
+
+Two defects from one live failure (a play command for Hibari,
+2026-12-05):
+
+- A remote command that woke the app cold resolved its track
+  against the still-empty in-memory library (the persisted index
+  loads in the background at process start) and failed with "track
+  not in library" 224ms in, for a track that is in the library.
+  Library-dependent commands (play_track, play_playlist, play_album,
+  play_artist, queue adds) now wait for the initial index load to
+  finish, up to 10s, before resolving; a load that does not finish
+  in time reports "library still loading", never "not in library".
+  Once the load has finished, a missing track fails as before.
+
+- When that failure's result doc could not be written to CouchDB it
+  queued on the phone, and the queue only flushed on the next remote
+  command or a process restart; the player process lives for days,
+  so the result sat for over 40 minutes. Queueing a result or ack
+  doc now arms a WorkManager retry (network required, exponential
+  backoff from 30s), a flush that leaves docs behind re-arms it, and
+  opening the app flushes the queue too. A queued doc lands within
+  a few minutes while the phone has connectivity.
+
+Tests: LoadGate unit tests (the wait resolves when the load lands
+mid-wait, times out while unloaded, returns at once once loaded)
+and the flush worker's retry decision. New e2e scenario 17
+(cold-start command): leg A force-stops the app and fires a
+play_track as the first launch, asserting the result doc lands
+started with the library gate stage in its trace, in both fold
+postures; leg B fires a command offline, watches the result queue,
+restores connectivity, and asserts the queued doc lands with no
+further command, delivered by the bounded retry.
+
 * Bottom navigation bar is back to its spec height (v21)
 
 <2026-12-05 Sat>

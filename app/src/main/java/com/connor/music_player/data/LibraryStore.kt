@@ -53,6 +53,12 @@ class LibraryStore(private val context: Context) {
     private val _scanning = MutableStateFlow(false)
     val scanning: StateFlow<Boolean> = _scanning
 
+    /** Opens when the initial index load attempt has finished; see
+     *  [awaitIndexLoaded]. A scan also opens it: a scan's track list
+     *  supersedes the persisted index. */
+    private val indexGate = LoadGate()
+    val indexLoaded: StateFlow<Boolean> = indexGate.loaded
+
     private val indexFile: File get() = File(context.filesDir, "library-index.json")
     private val firstSeenFile: File get() = File(context.filesDir, "first-seen.json")
     private val artDir: File get() = File(context.filesDir, "art").apply { mkdirs() }
@@ -76,9 +82,23 @@ class LibraryStore(private val context: Context) {
         // caller's thread during startup. Tracks land in the StateFlow
         // when the parse does; the UI already renders from the flow.
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-            loadIndex()?.let { _tracks.value = it }
+            try {
+                loadIndex()?.let { _tracks.value = it }
+            } finally {
+                indexGate.markLoaded()
+            }
         }
     }
+
+    /**
+     * True once the initial index load has finished; suspends until
+     * then, for up to [timeoutMs]. Remote commands call this before
+     * resolving tracks: a command that wakes the process cold must not
+     * read the still-empty index and report its track "not in library"
+     * (the 2026-12-05 Hibari failure, diagnosed live).
+     */
+    suspend fun awaitIndexLoaded(timeoutMs: Long = 10_000): Boolean =
+        indexGate.awaitLoaded(timeoutMs)
 
     fun track(relPath: String): Track? = _tracks.value.firstOrNull { it.relPath == relPath }
 
@@ -179,6 +199,7 @@ class LibraryStore(private val context: Context) {
                 compareBy<Track>({ it.albumArtist.lowercase() }, { it.album.lowercase() }).then(trackOrder)
             )
             _tracks.value = sorted
+            indexGate.markLoaded()
             persistIndex(sorted)
             // firstSeen merge, inside the rescan: new tracks stamped
             // now, existing stamps kept, removed tracks dropped. The

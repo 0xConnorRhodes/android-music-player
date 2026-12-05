@@ -2,6 +2,7 @@ package com.connor.music_player.remote
 
 import com.connor.music_player.App
 import com.connor.music_player.data.nowIso
+import com.connor.music_player.sync.ResultFlushWorker
 import com.connor.music_player.sync.SyncEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -13,6 +14,10 @@ import org.json.JSONObject
  * a later flush sends exactly what was logged. Fired after every remote
  * command (the command activity) and flushed on app open AND on every
  * remote command, so a queued doc retries on the next opportunity.
+ * Queueing also arms a bounded WorkManager retry ([ResultFlushWorker]),
+ * so a doc no longer waits on those triggers alone: the player process
+ * lives for days, and a result queued on a cold, locked phone sat for
+ * over 40 minutes on 2026-12-05 before another command flushed it.
  *
  * Every publish returns a [SyncEngine.ResultPut]: landed verdict, the
  * online-check result, and each PUT attempt's outcome - recorded in the
@@ -40,6 +45,7 @@ object RemoteResults {
             val info = put.failureInfo()
             CommandLog.queueResult(app, CommandLog.PendingResult(commandId, doc.toString(), info))
             android.util.Log.w(TAG, "result publish failed, queued: id=$commandId $info")
+            scheduleFlushRetry(app)
         }
         return put
     }
@@ -71,6 +77,7 @@ object RemoteResults {
             val info = put.failureInfo()
             CommandLog.queueAck(app, ackId, ackDoc.toString(), info)
             android.util.Log.w(TAG, "ack publish failed, queued: id=$ackId $info")
+            scheduleFlushRetry(app)
         }
         return put
     }
@@ -102,5 +109,21 @@ object RemoteResults {
                 android.util.Log.w(TAG, "result flush failed, still queued: id=${pending.commandId} ${put.failureInfo()}")
             }
         }
+        if (CommandLog.pendingResults(app).isNotEmpty() || CommandLog.pendingAcks(app).isNotEmpty()) {
+            android.util.Log.w(TAG, "flush left docs queued; bounded retry armed")
+            scheduleFlushRetry(app)
+        }
+    }
+
+    /**
+     * Arm the bounded WorkManager retry for the queued docs
+     * ([ResultFlushWorker]). Called whenever a doc is queued and
+     * whenever a flush leaves docs behind. A scheduling failure (no
+     * WorkManager, e.g. under unit tests) must never break the
+     * publish path, so it is caught and logged.
+     */
+    private fun scheduleFlushRetry(app: App) {
+        runCatching { ResultFlushWorker.schedule(app) }
+            .onFailure { android.util.Log.w(TAG, "flush retry not scheduled: ${it.message}") }
     }
 }

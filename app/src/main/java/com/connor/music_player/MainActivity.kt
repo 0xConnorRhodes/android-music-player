@@ -67,6 +67,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.connor.music_player.remote.RemoteResults
 import com.connor.music_player.ui.AlbumDetailScreen
 import com.connor.music_player.ui.AlbumsTab
 import com.connor.music_player.ui.ArtistDetailScreen
@@ -94,6 +95,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Queued command result/ack docs flush when the UI opens too:
+        // the other triggers are the next remote command, process
+        // start, and the ResultFlushWorker retry, and opening the app
+        // is the most common sign of life on a phone whose player
+        // process never restarts.
+        val app = applicationContext as App
+        app.applicationScope.launch { RemoteResults.flushPending(app) }
         requestNotificationPermissionIfNeeded()
         setContent {
             MusicPlayerTheme {

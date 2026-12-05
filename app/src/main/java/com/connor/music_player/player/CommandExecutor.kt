@@ -39,6 +39,33 @@ object CommandExecutor {
     suspend fun execute(app: App, cmd: JSONObject, trace: CommandTrace? = null): CommandResult =
         withContext(Dispatchers.Main) { executeOnMain(app, cmd, trace) }
 
+    /** How long a library-dependent command waits for the library's
+     *  initial index load on a cold start before giving up. The load
+     *  is a local file parse (fast); 10s matches awaitReady's budget. */
+    private const val LIBRARY_LOAD_TIMEOUT_MS = 10_000L
+
+    /**
+     * Gate for the commands that resolve against the library
+     * (play_track, play_playlist, play_album, play_artist, queue
+     * adds). On a cold start the index load runs in the background
+     * and the in-memory library is still empty, which the lookups
+     * below would misreport as "not in library" (the 2026-12-05
+     * Hibari failure: failed at 224ms for a track that is in the
+     * library). Returns the failure to propagate when the load does
+     * not finish in time ("library still loading", never a
+     * not-in-library verdict), or null when the library is ready and
+     * the command may proceed. Once the load has finished, a missing
+     * track is genuinely missing and the usual failure stands.
+     */
+    private suspend fun awaitLibrary(app: App, trace: CommandTrace?): CommandResult? {
+        if (app.library.awaitIndexLoaded(LIBRARY_LOAD_TIMEOUT_MS)) {
+            trace?.mark("library_ready")
+            return null
+        }
+        trace?.mark("library_timeout")
+        return CommandResult.failed("library still loading")
+    }
+
     private suspend fun executeOnMain(app: App, cmd: JSONObject, trace: CommandTrace?): CommandResult {
         val action = cmd.optString("action", "")
         return try {
@@ -133,6 +160,7 @@ object CommandExecutor {
     }
 
     private suspend fun playTrack(app: App, cmd: JSONObject, trace: CommandTrace?): CommandResult {
+        awaitLibrary(app, trace)?.let { return it }
         val relPath = cmd.optString("relPath", "")
         val track = app.library.track(relPath)
             ?: return CommandResult.failed("track not in library: $relPath")
@@ -148,6 +176,7 @@ object CommandExecutor {
     }
 
     private suspend fun playPlaylist(app: App, cmd: JSONObject, trace: CommandTrace?): CommandResult {
+        awaitLibrary(app, trace)?.let { return it }
         val playlistId = cmd.optString("playlistId", "")
         val playlist = app.playlists.byId(playlistId)
             ?: return CommandResult.failed("unknown playlist: $playlistId")
@@ -161,6 +190,7 @@ object CommandExecutor {
     }
 
     private suspend fun playAlbum(app: App, cmd: JSONObject, trace: CommandTrace?): CommandResult {
+        awaitLibrary(app, trace)?.let { return it }
         val artist = cmd.optString("artist", "")
         val album = cmd.optString("album", "")
         val tracks = app.library.albumTracks(artist, album)
@@ -173,6 +203,7 @@ object CommandExecutor {
     }
 
     private suspend fun playArtist(app: App, cmd: JSONObject, trace: CommandTrace?): CommandResult {
+        awaitLibrary(app, trace)?.let { return it }
         val artist = cmd.optString("artist", "")
         val tracks = app.library.artistTracks(artist)
         if (tracks.isEmpty()) return CommandResult.failed("artist not in library: $artist")
@@ -199,6 +230,7 @@ object CommandExecutor {
         trace: CommandTrace?,
         op: (PlayerConnection, String) -> Unit
     ): CommandResult {
+        awaitLibrary(app, trace)?.let { return it }
         val relPath = cmd.optString("relPath", "")
         if (app.library.track(relPath) == null) {
             return CommandResult.failed("track not in library: $relPath")

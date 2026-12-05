@@ -1,4 +1,4 @@
-* Bottom navigation bar is back to its spec height
+* Bottom navigation bar is back to its spec height (v21)
 
 <2026-12-05 Sat>
 

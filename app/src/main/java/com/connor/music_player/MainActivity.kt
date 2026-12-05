@@ -22,6 +22,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -376,7 +377,13 @@ private fun MainScreen(
             )
         },
         bottomBar = {
-            NavigationBar {
+            // The bar is not the window's bottom edge: the mini player
+            // sits below it and already extends behind the gesture
+            // strip (its own navigationBars spacer). The stock
+            // NavigationBar applies the navigationBars inset as
+            // internal padding, which double-counts it here and
+            // inflates the bar past its 80dp spec height, so opt out.
+            NavigationBar(windowInsets = WindowInsets(0.dp, 0.dp, 0.dp, 0.dp)) {
                 tabs.forEachIndexed { i, def ->
                     NavigationBarItem(
                         selected = tab == i,

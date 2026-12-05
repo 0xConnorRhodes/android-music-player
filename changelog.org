@@ -1,3 +1,23 @@
+* Bottom navigation bar is back to its spec height
+
+<2026-12-05 Sat>
+
+The bottom navigation bar (Playlists / Tracks / Albums / Artists)
+rendered about 28dp taller than its 80dp spec, with empty space
+around the icons and labels. The stock NavigationBar applies the
+navigationBars window inset as internal padding, on the assumption
+that the bar sits at the window's bottom edge. Here it does not:
+the mini player sits below it and already extends behind the
+gesture strip (its own navigationBars spacer). The bar now opts
+out of window insets and renders at exactly 80dp. The mini player
+is untouched: still a 91dp row over the gesture strip.
+
+Tests: new e2e scenario 16 (nav-bar-height) plays a seeded track
+so both bars are on screen, measures the navigation bar from the
+UI hierarchy in both fold postures (80dp +/-8) and re-measures
+the mini player row with scenario 13's method (91dp +/-10,
+unchanged), with status-bar legibility checks on the screenshots.
+
 * Play/pause gestures work on tracks with no album art (v20)
 <2026-12-04 Fri>
 

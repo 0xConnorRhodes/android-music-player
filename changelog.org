@@ -1,4 +1,4 @@
-* Cold-start commands wait for the library; queued result docs retry on their own
+* Cold-start commands wait for the library; queued result docs retry on their own (v22)
 
 <2026-12-05 Sat>
 

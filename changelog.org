@@ -1,4 +1,4 @@
-* Play/pause gestures work on tracks with no album art
+* Play/pause gestures work on tracks with no album art (v20)
 <2026-12-04 Fri>
 
 On the player page, the double-tap and two-finger-tap play/pause

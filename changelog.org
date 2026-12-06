@@ -1,4 +1,4 @@
-* Installed app name is "Music"
+* Installed app name is "Music" (v23)
 
 <2026-12-05 Sat>
 

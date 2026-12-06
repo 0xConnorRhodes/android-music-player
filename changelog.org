@@ -1,4 +1,4 @@
-* Add-to-playlist picker lists most recently edited playlists first
+* Add-to-playlist picker lists most recently edited playlists first (v24)
 
 <2026-12-06 Sun>
 

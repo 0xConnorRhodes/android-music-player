@@ -1,3 +1,25 @@
+* Delete a song from the library
+
+<2026-12-06 Sun>
+
+The per-track overflow menu (Play next / Play last / Add to
+playlist) gains "Delete from library". A confirmation dialog names
+the song and says what happens; confirming files a delete request
+and the song disappears at once: out of the library lists, out of
+every playlist, and out of the play queue (playback stops when the
+deleted song is the one playing). A song whose deletion is already
+in flight offers no second Delete.
+
+The deletion itself happens on mainframe: a new executor in
+api-example-com watches for the requests, deletes the file
+from the music library (and its album folder when that empties),
+strips the song from every playlist document, and runs the library
+sync so the phone copy goes away too. The archive is never touched:
+the executor refuses any path that does not resolve inside the
+library folder, archive paths included. A delete that fails
+surfaces its raw error in a dismissible banner at the top of the
+main screen.
+
 * Installed app name is "Music" (v23)
 
 <2026-12-05 Sat>

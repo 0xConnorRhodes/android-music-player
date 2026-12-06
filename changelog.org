@@ -1,3 +1,14 @@
+* Installed app name is "Music"
+
+<2026-12-05 Sat>
+
+The app_name string (the manifest's application label) is now
+"Music" instead of "Music Player", so the installed app shows as
+Music in the launcher, Settings > Apps, and recents. The main
+screen's top app bar title, which is the app name, matches. The
+folder and module name, the package name, and the music_player
+catalog key App Manager matches on are unchanged.
+
 * Cold-start commands wait for the library; queued result docs retry on their own (v22)
 
 <2026-12-05 Sat>

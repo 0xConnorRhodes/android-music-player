@@ -173,3 +173,22 @@ fun playQueueForTap(
     val index = ids.indexOf(tappedId)
     return if (index >= 0) ids to index else null
 }
+
+/**
+ * The Add-to-playlist picker's order: most recently edited first, so
+ * the playlist Connor just added to (or renamed, or created) is at
+ * the top when the sheet opens again. [Playlist.updatedAt] is an
+ * ISO-8601 UTC string, so string order is chronological order (the
+ * same comparison the sync reconcile uses); an empty updatedAt (a
+ * playlist that predates the field) sorts as oldest. Ties, two empty
+ * stamps included, fall back to name order, then id, so the order is
+ * total and never depends on the input order. Pure, so unit tests
+ * pin it.
+ */
+fun playlistPickerOrder(playlists: List<Playlist>): List<Playlist> =
+    playlists.sortedWith(
+        compareByDescending<Playlist> { it.updatedAt }
+            .thenBy { it.name.lowercase() }
+            .thenBy { it.name }
+            .thenBy { it.id }
+    )

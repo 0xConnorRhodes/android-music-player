@@ -60,6 +60,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.connor.music_player.App
 import com.connor.music_player.data.Playlist
+import com.connor.music_player.data.playlistPickerOrder
 import com.connor.music_player.data.QueueContext
 import com.connor.music_player.data.QueueContextType
 import com.connor.music_player.data.Track
@@ -220,8 +221,14 @@ fun AddToPlaylistSheet(track: Track, onDismiss: () -> Unit) {
             // matter how many playlists exist. A plain Column here pushed
             // that row below the sheet fold (see 01-library.sh).
             // The dynamic Recently Added playlist is not an edit
-            // target: it never appears as an add destination.
-            val live = playlists.filter { !it.deleted && !com.connor.music_player.data.RecentlyAdded.isDynamic(it) }
+            // target: it never appears as an add destination. The
+            // rest are most recently edited first (playlistPickerOrder):
+            // Connor adds several songs to the same playlist in a row,
+            // and every edit bumps updatedAt, so the playlist he just
+            // used leads the list next time the sheet opens.
+            val live = playlistPickerOrder(
+                playlists.filter { !it.deleted && !com.connor.music_player.data.RecentlyAdded.isDynamic(it) }
+            )
             LazyColumn(Modifier.weight(1f, fill = false)) {
                 items(live, key = { it.id }) { playlist ->
                     Row(

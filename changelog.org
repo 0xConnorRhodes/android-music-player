@@ -19,6 +19,19 @@ the executor refuses any path that does not resolve inside the
 library folder, archive paths included. A delete that fails
 surfaces its raw error in a dismissible banner at the top of the
 main screen.
+* Add-to-playlist picker lists most recently edited playlists first (v24)
+
+<2026-12-06 Sun>
+
+The Add to playlist sheet now orders playlists by their updatedAt
+stamp, most recently edited first, with name order breaking ties.
+Adding a song to a playlist, renaming it, or creating it is an
+edit, and every edit already refreshed updatedAt; the sheet just
+did not sort by it. The playlist you last used now sits at the top
+when the sheet opens again, which is where it helps when adding
+several songs to the same playlist one after another. The "New
+playlist" row stays pinned below the list, and the Playlists tab
+order is unchanged.
 
 * Installed app name is "Music" (v23)
 

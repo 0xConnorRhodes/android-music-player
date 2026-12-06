@@ -74,6 +74,30 @@ class PlaylistStoreTest {
     }
 
     @Test
+    fun addTrackBumpsUpdatedAtAndTopsThePicker() {
+        val store = newStore()
+        val zulu = store.create("Zulu")
+        Thread.sleep(5)
+        val alpha = store.create("Alpha")
+        // Newest edit first: Alpha, created last, leads the picker.
+        assertEquals(
+            listOf(alpha.id, zulu.id),
+            com.connor.music_player.data.playlistPickerOrder(store.live()).map { it.id }
+        )
+        val before = store.byId(zulu.id)!!.updatedAt
+        Thread.sleep(5)
+        store.addTrack(zulu.id, "a/b.mp3")
+        val after = store.byId(zulu.id)!!
+        assertTrue(after.updatedAt > before)
+        // The add is an edit: Zulu now leads the picker, so adding
+        // several songs to the same playlist keeps it on top.
+        assertEquals(
+            listOf(zulu.id, alpha.id),
+            com.connor.music_player.data.playlistPickerOrder(store.live()).map { it.id }
+        )
+    }
+
+    @Test
     fun recentlyAddedUpsertWritesOnlyOnChange() {
         val store = newStore()
         store.awaitDiskLoad()

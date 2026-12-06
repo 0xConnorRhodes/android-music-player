@@ -1,4 +1,4 @@
-* Delete a song from the library
+* Delete a song from the library (v25)
 
 <2026-12-06 Sun>
 

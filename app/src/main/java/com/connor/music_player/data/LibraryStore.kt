@@ -61,6 +61,12 @@ class LibraryStore(private val context: Context) {
 
     private val indexFile: File get() = File(context.filesDir, "library-index.json")
     private val firstSeenFile: File get() = File(context.filesDir, "first-seen.json")
+    private val pendingFile: File get() = File(context.filesDir, "pending-deletes.json")
+
+    private val _pendingDeletes = MutableStateFlow<List<PendingDelete>>(emptyList())
+    /** Delete-from-library requests filed from this device that the
+     *  server has not finished; their tracks are hidden everywhere. */
+    val pendingDeletes: StateFlow<List<PendingDelete>> = _pendingDeletes
     private val artDir: File get() = File(context.filesDir, "art").apply { mkdirs() }
 
     /** relPath -> firstSeenMs (see RecentlyAdded). Null until loaded;
@@ -83,7 +89,14 @@ class LibraryStore(private val context: Context) {
         // when the parse does; the UI already renders from the flow.
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
-                loadIndex()?.let { _tracks.value = it }
+                // Pending deletes load first: a track whose deletion
+                // is still in flight stays hidden across a restart,
+                // so the loaded index is filtered by the pending set.
+                _pendingDeletes.value = loadPendingDeletes()
+                val pending = pendingDeletePaths()
+                loadIndex()?.let { loaded ->
+                    _tracks.value = loaded.filter { it.relPath !in pending }
+                }
             } finally {
                 indexGate.markLoaded()
             }
@@ -101,6 +114,33 @@ class LibraryStore(private val context: Context) {
         indexGate.awaitLoaded(timeoutMs)
 
     fun track(relPath: String): Track? = _tracks.value.firstOrNull { it.relPath == relPath }
+
+    fun isDeletePending(relPath: String): Boolean =
+        _pendingDeletes.value.any { it.relPath == relPath }
+
+    fun pendingDeletePaths(): Set<String> =
+        _pendingDeletes.value.map { it.relPath }.toSet()
+
+    /** Record a filed delete request and hide the track at once (the
+     *  live index and its persisted copy both drop it). A second mark
+     *  for the same track is a no-op: one track, one request. */
+    fun markDeletePending(pending: PendingDelete) {
+        if (isDeletePending(pending.relPath)) return
+        _pendingDeletes.value = _pendingDeletes.value + pending
+        persistPendingDeletes()
+        val kept = _tracks.value.filter { it.relPath != pending.relPath }
+        if (kept.size != _tracks.value.size) {
+            _tracks.value = kept
+            persistIndex(kept)
+        }
+    }
+
+    fun clearDeletePending(relPath: String) {
+        if (!isDeletePending(relPath)) return
+        _pendingDeletes.value =
+            _pendingDeletes.value.filter { it.relPath != relPath }
+        persistPendingDeletes()
+    }
 
     fun albums(): List<Album> =
         _tracks.value
@@ -151,6 +191,23 @@ class LibraryStore(private val context: Context) {
             val coverByDir = mutableMapOf<String, Uri>()
             if (root.isDirectory && root.canRead()) {
                 walk(treeUri, DocumentsContract.getTreeDocumentId(treeUri), "", found, coverByDir)
+            }
+            // Tracks with a delete in flight stay out of the index
+            // while their file is still on the phone: the server-side
+            // deletion and the sync that removes the phone copy land
+            // later. A pending mark whose file is already gone has
+            // fully propagated, so the mark is dropped.
+            val pendingPaths = pendingDeletePaths()
+            if (pendingPaths.isNotEmpty()) {
+                val foundPaths = found.map { it.relPath }.toSet()
+                val stale = _pendingDeletes.value.filter {
+                    it.relPath !in foundPaths
+                }
+                if (stale.isNotEmpty()) {
+                    _pendingDeletes.value = _pendingDeletes.value - stale.toSet()
+                    persistPendingDeletes()
+                }
+                found.removeAll { it.relPath in pendingPaths }
             }
             val coverCache = mutableMapOf<String, String?>()
             val result = mutableListOf<Track>()
@@ -371,6 +428,31 @@ class LibraryStore(private val context: Context) {
             if (!tmp.renameTo(firstSeenFile)) {
                 firstSeenFile.delete()
                 tmp.renameTo(firstSeenFile)
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun loadPendingDeletes(): List<PendingDelete> {
+        return try {
+            if (!pendingFile.isFile) return emptyList()
+            val arr = JSONArray(pendingFile.readText())
+            List(arr.length()) { PendingDelete.fromJson(arr.getJSONObject(it)) }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun persistPendingDeletes() {
+        try {
+            val arr = JSONArray()
+            _pendingDeletes.value.forEach { arr.put(it.toJson()) }
+            // Write-then-rename, same discipline as the index.
+            val tmp = File(context.filesDir, "pending-deletes.json.tmp")
+            tmp.writeText(arr.toString())
+            if (!tmp.renameTo(pendingFile)) {
+                pendingFile.delete()
+                tmp.renameTo(pendingFile)
             }
         } catch (_: Exception) {
         }

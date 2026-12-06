@@ -126,6 +126,21 @@ class PlaylistStore(context: Context) {
     fun delete(id: String) =
         edit(id) { it.copy(deleted = true) }
 
+    /** Remove a track from every playlist that contains it (the local
+     *  half of delete-from-library; the server executor cleans the
+     *  same playlist docs independently). The dynamic Recently Added
+     *  playlist is skipped by edit(), like every local edit flow: its
+     *  membership follows the library, which no longer has the track. */
+    fun removeTrackEverywhere(relPath: String) {
+        for (p in _playlists.value) {
+            if (relPath in p.trackIds) {
+                edit(p.id) {
+                    it.copy(trackIds = it.trackIds.filter { id -> id != relPath })
+                }
+            }
+        }
+    }
+
     /**
      * Maintain the Recently Added dynamic playlist. Writes ONLY when
      * the ordered membership (or name/marker/deleted state) actually

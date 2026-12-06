@@ -356,6 +356,29 @@ class PlayerConnection(
         c.moveMediaItem(from, to)
     }
 
+    /** Delete-from-library: take a track out of the queue everywhere
+     *  it appears. When it is the current track, playback stops first
+     *  (the file is going away); the queue's current index lands on
+     *  the following track per QueueStore's removal math, and nothing
+     *  auto-plays. */
+    fun removeTrackEverywhere(id: String) {
+        val c = _controller.value
+        if (c == null) {
+            queueStore.removeAllOccurrences(id)
+            return
+        }
+        val indices = queueStore.items.indices.filter { queueStore.items[it] == id }
+        if (indices.isEmpty()) return
+        if (queueStore.currentId() == id) c.stop()
+        queueStore.removeAllOccurrences(id)
+        for (index in indices.sortedDescending()) {
+            if (index in 0 until c.mediaItemCount) c.removeMediaItem(index)
+        }
+        if (queueStore.items.isEmpty()) queueStore.clear()
+        publish()
+        onNowPlayingChanged()
+    }
+
     fun queueClear() {
         val c = _controller.value ?: return
         queueStore.clear()

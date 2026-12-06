@@ -143,6 +143,37 @@ data class QueueContext(
     }
 }
 
+/** A delete-from-library request this device has filed that the
+ *  server has not finished: the track stays hidden until the executor
+ *  reports done (and the file leaves the phone) or error (the track
+ *  comes back). Persisted by LibraryStore so a restart mid-delete
+ *  keeps the track hidden and the request reconcilable. */
+data class PendingDelete(
+    val requestId: String,
+    val relPath: String,
+    val title: String,
+    val artist: String,
+    val album: String
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("requestId", requestId)
+        put("relPath", relPath)
+        put("title", title)
+        put("artist", artist)
+        put("album", album)
+    }
+
+    companion object {
+        fun fromJson(o: JSONObject): PendingDelete = PendingDelete(
+            requestId = o.getString("requestId"),
+            relPath = o.getString("relPath"),
+            title = o.optString("title"),
+            artist = o.optString("artist"),
+            album = o.optString("album")
+        )
+    }
+}
+
 fun JSONObject.optStringOrNull(key: String): String? =
     if (isNull(key)) null else optString(key).ifEmpty { null }
 

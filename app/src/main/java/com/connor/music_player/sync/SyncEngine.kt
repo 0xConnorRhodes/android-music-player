@@ -2,6 +2,7 @@ package com.connor.music_player.sync
 
 import android.net.Uri
 import com.connor.music_player.data.LibraryStore
+import com.connor.music_player.data.PendingDelete
 import com.connor.music_player.data.Playlist
 import com.connor.music_player.data.PlaylistStore
 import com.connor.music_player.data.QueueStore
@@ -229,6 +230,32 @@ class SyncEngine(
                 .getOrElse { CouchApi.PutReport(false, listOf(CouchApi.PutAttempt(false, null, it.javaClass.simpleName + ": " + (it.message ?: "no message")))) }
             ResultPut(report.ok, true, report.attempts)
         }
+
+    // --- Library delete requests ---
+
+    /** Write one delete request for the server-side executor. False
+     *  when offline or the write failed: the caller un-hides the track
+     *  and surfaces the failure (no request, no deletion). */
+    suspend fun requestLibraryDelete(requestId: String, pending: PendingDelete): Boolean =
+        withContext(Dispatchers.IO) {
+            if (!online()) return@withContext false
+            runCatching {
+                api.putDoc(
+                    DeleteRequests.requestDoc(
+                        requestId, pending.relPath, pending.title,
+                        pending.artist, pending.album, deviceName()
+                    )
+                )
+            }.getOrDefault(false)
+        }
+
+    /** All delete-request docs (every device's), for reconciling this
+     *  device's pending set against the executor's outcomes. */
+    suspend fun fetchDeleteRequests(): List<JSONObject> = withContext(Dispatchers.IO) {
+        if (!online()) return@withContext emptyList()
+        runCatching { api.getByPrefix(DeleteRequests.PREFIX) }
+            .getOrDefault(emptyList())
+    }
 
     companion object {
         fun trackDocId(relPath: String): String = "track:" + Uri.encode(relPath)

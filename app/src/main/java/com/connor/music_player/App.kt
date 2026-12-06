@@ -5,20 +5,25 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.SystemClock
 import com.connor.music_player.data.LibraryStore
+import com.connor.music_player.data.PendingDelete
 import com.connor.music_player.data.PlaylistStore
 import com.connor.music_player.data.QueueStore
 import com.connor.music_player.data.SettingsStore
 import com.connor.music_player.player.PlayerConnection
 import com.connor.music_player.sync.CatalogSyncWorker
 import com.connor.music_player.sync.CouchApi
+import com.connor.music_player.sync.DeleteRequests
 import com.connor.music_player.sync.SyncEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 class App : Application() {
@@ -37,6 +42,15 @@ class App : Application() {
         private set
     lateinit var sync: SyncEngine
         private set
+
+    /** Raw error text of the most recent failed library delete, for
+     *  the main screen's dismissible banner; null = nothing to show. */
+    private val _deleteError = MutableStateFlow<String?>(null)
+    val deleteError: StateFlow<String?> = _deleteError
+
+    fun clearDeleteError() {
+        _deleteError.value = null
+    }
 
     /** SystemClock.elapsedRealtime() when App.onCreate began. RemoteCommandActivity
      *  compares its own start against this for the ack doc's cold/warm
@@ -123,6 +137,7 @@ class App : Application() {
             // reconciles the catalog when it finishes.
             sync.syncPlaylists()
             rescanAndPublish()
+            reconcileDeleteRequests()
         }
         applicationScope.launch {
             com.connor.music_player.remote.RemoteResults.flushPending(this@App)
@@ -163,6 +178,69 @@ class App : Application() {
         android.util.Log.i("MusicPlayer", "rescan: recentlyAdded changed=$recentlyChanged tracks=${scan.tracks.size}")
         sync.publishCatalog(scan, treeUri)
         sync.syncPlaylists()
+    }
+
+    /**
+     * Delete-from-library, the app side. The request doc is filed
+     * FIRST, and only when it lands does the track hide everywhere at
+     * once (library index, playlists, queue; playback stops when it
+     * is the current track): a delete that cannot reach the server
+     * changes nothing locally, so there is no rollback to get wrong.
+     * When the write fails (offline), the failure is surfaced
+     * verbatim and the song stays. If the app dies between the write
+     * and the hide, the executor still deletes the file server-side
+     * and the next scan drops the track: self-healing.
+     */
+    fun requestLibraryDelete(track: com.connor.music_player.data.Track) {
+        if (library.isDeletePending(track.relPath)) return
+        val pending = PendingDelete(
+            requestId = UUID.randomUUID().toString(),
+            relPath = track.relPath,
+            title = track.title,
+            artist = track.artist,
+            album = track.album
+        )
+        applicationScope.launch {
+            if (sync.requestLibraryDelete(pending.requestId, pending)) {
+                library.markDeletePending(pending)
+                playlists.removeTrackEverywhere(track.relPath)
+                player.removeTrackEverywhere(track.relPath)
+            } else {
+                _deleteError.value =
+                    "Delete request for \"${track.title}\" could not be sent " +
+                        "(the server was not reached). The song was not deleted."
+            }
+        }
+    }
+
+    /**
+     * Reconcile this device's pending deletes with the executor's
+     * outcomes: a mark whose request doc is missing is re-filed
+     * under the same id (the doc is written before the mark, so this
+     * is belt and braces), and an errored one un-hides its track and
+     * surfaces the executor's raw error text.
+     * A done request needs nothing here: the scan drops the pending
+     * mark once the file has left the phone.
+     */
+    suspend fun reconcileDeleteRequests() {
+        val pending = library.pendingDeletes.value
+        if (pending.isEmpty()) return
+        val docs = sync.fetchDeleteRequests()
+            .associateBy { it.optString("_id") }
+        var needsRescan = false
+        for (p in pending) {
+            val doc = docs[DeleteRequests.docId(p.requestId)]
+            when {
+                doc == null -> sync.requestLibraryDelete(p.requestId, p)
+                DeleteRequests.statusOf(doc) == "error" -> {
+                    library.clearDeletePending(p.relPath)
+                    _deleteError.value = DeleteRequests.errorOf(doc)
+                        ?: "Delete failed for \"${p.title}\"."
+                    needsRescan = true
+                }
+            }
+        }
+        if (needsRescan) rescanAndPublish()
     }
 
     private fun scheduleNowPlayingPublish() {

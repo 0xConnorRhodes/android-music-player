@@ -104,6 +104,16 @@ class QueueStore(context: Context) {
 
     fun clear() = update(State())
 
+    /** Remove every occurrence of [id]; returns true when the removed
+     *  set included the current track. The new current index lands on
+     *  the item that followed the old current one (clamped to the last
+     *  item), or -1 when nothing remains. */
+    fun removeAllOccurrences(id: String): Boolean {
+        val (next, removedCurrent) = stateWithout(_state.value, id)
+        if (next != _state.value) update(next)
+        return removedCurrent
+    }
+
     private fun update(state: State) {
         synchronized(loadLock) {
             _state.value = state
@@ -123,6 +133,29 @@ class QueueStore(context: Context) {
             )
         } catch (_: Exception) {
             State()
+        }
+    }
+
+    companion object {
+        /** Pure queue math behind [removeAllOccurrences]. */
+        fun stateWithout(state: State, id: String): Pair<State, Boolean> {
+            if (id !in state.items) return state to false
+            val removedCurrent = state.items.getOrNull(state.currentIndex) == id
+            val items = state.items.filter { it != id }
+            val current = when {
+                items.isEmpty() -> -1
+                state.currentIndex < 0 -> -1
+                removedCurrent -> {
+                    // The follower of the old current item now sits at
+                    // the count of kept items that preceded it.
+                    val keptBefore =
+                        state.items.take(state.currentIndex).count { it != id }
+                    keptBefore.coerceAtMost(items.size - 1)
+                }
+                else -> state.currentIndex -
+                    state.items.take(state.currentIndex).count { it == id }
+            }
+            return state.copy(items = items, currentIndex = current) to removedCurrent
         }
     }
 

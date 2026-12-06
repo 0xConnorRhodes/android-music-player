@@ -425,6 +425,21 @@ private fun MainScreen(
                     )
                 }
             }
+            val deleteError by app.deleteError.collectAsState()
+            if (deleteError != null) {
+                Surface(
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { app.clearDeleteError() }
+                ) {
+                    Text(
+                        "Delete failed: $deleteError Tap to dismiss.",
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            }
             HorizontalPager(
                 state = pagerState,
                 modifier = Modifier.fillMaxSize()

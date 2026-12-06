@@ -67,7 +67,8 @@ import com.connor.music_player.data.playQueueForTap
 import kotlinx.coroutines.launch
 
 /** Shared track row: artwork, title over artist, duration, and the
- *  overflow menu (Play next / Play last / Add to playlist). */
+ *  overflow menu (Play next / Play last / Add to playlist /
+ *  Delete from library). */
 @Composable
 fun TrackRow(
     track: Track,
@@ -78,6 +79,9 @@ fun TrackRow(
 ) {
     val app = App.get()
     var addToPlaylist by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    val pendingDeletes by app.library.pendingDeletes.collectAsState()
+    val deletePending = pendingDeletes.any { it.relPath == track.relPath }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
@@ -115,7 +119,10 @@ fun TrackRow(
         TrackMenu(
             onPlayNext = { app.player.queuePlayNext(track.relPath) },
             onPlayLast = { app.player.queuePlayLast(track.relPath) },
-            onAddToPlaylist = { addToPlaylist = true }
+            onAddToPlaylist = { addToPlaylist = true },
+            // A track whose deletion is already in flight offers no
+            // second Delete: one track, one request.
+            onDelete = if (deletePending) null else ({ confirmDelete = true })
         )
     }
     if (addToPlaylist) {
@@ -124,13 +131,52 @@ fun TrackRow(
             onDismiss = { addToPlaylist = false }
         )
     }
+    if (confirmDelete) {
+        DeleteTrackDialog(
+            track = track,
+            onDismiss = { confirmDelete = false },
+            onConfirm = {
+                confirmDelete = false
+                app.requestLibraryDelete(track)
+            }
+        )
+    }
+}
+
+/** Delete-from-library confirmation: names the song, says what
+ *  happens (out of the library and every playlist), and that the
+ *  archive copy is kept. */
+@Composable
+fun DeleteTrackDialog(
+    track: Track,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Delete from library") },
+        text = {
+            Text(
+                "\"${track.title}\" by ${track.artist} will be deleted " +
+                    "from your music library and removed from all " +
+                    "playlists. The archive copy is kept."
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm) { Text("Delete") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
 }
 
 @Composable
 fun TrackMenu(
     onPlayNext: () -> Unit,
     onPlayLast: () -> Unit,
-    onAddToPlaylist: () -> Unit
+    onAddToPlaylist: () -> Unit,
+    onDelete: (() -> Unit)? = null
 ) {
     var open by remember { mutableStateOf(false) }
     Box {
@@ -144,6 +190,10 @@ fun TrackMenu(
                 onClick = { open = false; onPlayLast() })
             DropdownMenuItem(text = { Text("Add to playlist") },
                 onClick = { open = false; onAddToPlaylist() })
+            if (onDelete != null) {
+                DropdownMenuItem(text = { Text("Delete from library") },
+                    onClick = { open = false; onDelete() })
+            }
         }
     }
 }

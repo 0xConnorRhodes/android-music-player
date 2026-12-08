@@ -280,6 +280,8 @@ private fun PlayerPane(
     val queueState by app.queue.state.collectAsState()
 
     var seekDrag by remember { mutableStateOf<Float?>(null) }
+    var menuOpen by remember { mutableStateOf(false) }
+    var addToPlaylist by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -316,6 +318,47 @@ private fun PlayerPane(
                     )
                 }
             }
+            // Top-bar overflow (option 1, approved 2026-12-07): three
+            // vertical dots at the top right, next to the queue icon.
+            // "Add to playlist" is the primary item and opens the
+            // existing playlist picker for the current song; the rest
+            // are greyed placeholders for future options (Share, View
+            // album, Sleep timer, as in the approved mockup).
+            Box {
+                IconButton(onClick = { menuOpen = true }) {
+                    Icon(
+                        Icons.Filled.MoreVert,
+                        contentDescription = "Now Playing options"
+                    )
+                }
+                DropdownMenu(
+                    expanded = menuOpen,
+                    onDismissRequest = { menuOpen = false }
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Add to playlist") },
+                        onClick = { menuOpen = false; addToPlaylist = true }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Share") },
+                        trailingIcon = { Text("later") },
+                        enabled = false,
+                        onClick = {}
+                    )
+                    DropdownMenuItem(
+                        text = { Text("View album") },
+                        trailingIcon = { Text("later") },
+                        enabled = false,
+                        onClick = {}
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Sleep timer") },
+                        trailingIcon = { Text("later") },
+                        enabled = false,
+                        onClick = {}
+                    )
+                }
+            }
         }
 
         val now = np
@@ -324,6 +367,29 @@ private fun PlayerPane(
                 Text("Nothing playing", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             return@Column
+        }
+
+        if (addToPlaylist) {
+            // Reuse the existing add-to-playlist sheet (the library
+            // track-row flow): same picker, same "New playlist" row,
+            // same most-recently-edited-first ordering. The sheet
+            // only needs the track; resolve it from the library
+            // index by relPath, falling back to the now-playing
+            // fields if the index has not caught up.
+            val track = app.library.track(now.relPath)
+                ?: com.connor.music_player.data.Track(
+                    relPath = now.relPath,
+                    title = now.title,
+                    artist = now.artist,
+                    album = now.album,
+                    albumArtist = now.albumArtist,
+                    durationMs = now.durationMs,
+                    artworkPath = now.artworkPath
+                )
+            AddToPlaylistSheet(
+                track = track,
+                onDismiss = { addToPlaylist = false }
+            )
         }
 
         BoxWithConstraints(Modifier.fillMaxSize()) {

@@ -1,3 +1,17 @@
+* Add the current song to a playlist from Now Playing
+
+<2026-12-07 Mon>
+
+The Now Playing top bar gains a three vertical dots menu at the
+top right, next to the queue icon. Its first item, "Add to
+playlist", opens the existing playlist picker (including "New
+playlist" and the most recently edited first ordering), so the
+currently playing song lands in a playlist in three taps: dots,
+Add to playlist, playlist pick. The menu's other items (Share,
+View album, Sleep timer) are greyed placeholders marked "later"
+for future options. The queue icon and its count badge work as
+before.
+
 * Delete a song from the library (v25)
 
 <2026-12-06 Sun>

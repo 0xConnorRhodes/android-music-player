@@ -2,9 +2,10 @@
 # Music Player Now Playing add-to-playlist (top-bar dots menu, option 1).
 #
 # Legs:
-#   1. Play a seeded track; the Now Playing top bar shows the three
-#      vertical dots button ("Now Playing options") at the top right,
-#      next to the queue icon (screenshot + status bar contrast).
+#   1. Play a seeded track and open the player page from the mini
+#      player; the Now Playing top bar shows the three vertical dots
+#      button ("Now Playing options") at the top right, next to the
+#      queue icon (screenshot + status bar contrast).
 #   2. Tapping the dots opens the menu: "Add to playlist" first, then
 #      the greyed placeholders Share / View album / Sleep timer.
 #   3. Tapping "Add to playlist" opens the existing playlist picker;
@@ -47,8 +48,19 @@ e2e_wait_text "Recently Added" 40
 e2e_tap_text "Tracks"
 e2e_wait_text "Alpha Tone" 30
 e2e_tap_text "Alpha Tone"
-# Tapping a track plays it and opens the player page.
-e2e_wait_text "Alpha Tone" 15
+# Tapping a track plays it in the mini player, NOT on the player page.
+# Open the player page the suite's established way (02-playback): the
+# mini player's queue button opens the player on its queue page, and
+# "Back to player" lands on the player page. (Tapping the track title
+# again would hit the list row, not the mini bar.)
+e2e_wait_text "Pause" 20
+e2e_tap_desc "Up Next queue"
+e2e_wait_text "Up Next" 15
+e2e_tap_text "Back to player"
+for i in $(seq 20); do
+    [ "$(e2e_desc_count "Now Playing options")" -ge 1 ] && break
+    sleep 1
+done
 [ "$(e2e_desc_count "Now Playing options")" -ge 1 ] || { echo "FAIL: dots button not on Now Playing top bar"; exit 1; }
 [ "$(e2e_desc_count "Up Next queue")" -ge 1 ] || { echo "FAIL: queue icon missing from top bar"; exit 1; }
 e2e_screenshot 01-now-playing-dots

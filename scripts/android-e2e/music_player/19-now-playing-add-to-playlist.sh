@@ -116,6 +116,22 @@ for i in $(seq 20); do
     [ "$(e2e_desc_count "Now Playing options")" -ge 1 ] && break
     sleep 1
 done
+if [ "$(e2e_desc_count "Now Playing options")" -eq 0 ]; then
+    # The relaunch can restore the library + mini player (or the queue
+    # page) instead of the player page; open the player page from
+    # wherever it landed, the same way as leg 1.
+    if e2e_text_on_screen "Back to player"; then
+        e2e_tap_text "Back to player"
+    else
+        e2e_tap_desc "Up Next queue"
+        e2e_wait_text "Up Next" 15
+        e2e_tap_text "Back to player"
+    fi
+    for i in $(seq 20); do
+        [ "$(e2e_desc_count "Now Playing options")" -ge 1 ] && break
+        sleep 1
+    done
+fi
 [ "$(e2e_desc_count "Now Playing options")" -ge 1 ] || { echo "FAIL: dots button not visible unfolded"; exit 1; }
 e2e_screenshot 06-unfolded-dots
 e2e_assert_status_bar_legible "$E2E_OUT/06-unfolded-dots.png"

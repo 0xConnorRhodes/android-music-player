@@ -1,4 +1,4 @@
-* Add the current song to a playlist from Now Playing
+* Add the current song to a playlist from Now Playing (v30)
 
 <2026-12-07 Mon>
 

@@ -18,8 +18,8 @@
 
 PKG="${E2E_PKG:?}"
 LAUNCHER_PKG="com.connor.muse_launcher"
-FORGE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
-LAUNCHER_APP_DIR="$FORGE_DIR/apps/android/muse_launcher"
+# The launcher lives in its own split repo (0xConnorRhodes/android-muse-launcher).
+LAUNCHER_APP_DIR="${LAUNCHER_APP_DIR:-$HOME/code/android-muse-launcher}"
 note() { echo "scenario: $*" >&2; }
 
 adb_e root >/dev/null 2>&1; sleep 2; adb_e wait-for-device

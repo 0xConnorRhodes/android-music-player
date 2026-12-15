@@ -2,7 +2,10 @@
 # script (which enters its own pinned shell): JDK 17 plus the SDK
 # matching compileSdk / buildToolsVersion in app/build.gradle.kts.
 # Enter with `nix-shell`.
-{ pkgs ? import <nixpkgs> { config.allowUnfree = true; } }:
+{ pkgs ? import <nixpkgs> {
+    config.allowUnfree = true;
+    config.android_sdk.accept_license = true;
+  } }:
 let
   androidSdk = pkgs.androidenv.composeAndroidPackages {
     platformVersions = [ "35" ];

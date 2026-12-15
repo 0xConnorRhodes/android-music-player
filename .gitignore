@@ -23,3 +23,12 @@ Thumbs.db
 
 # Kotlin daemon artifacts
 .kotlin/
+
+# Never tracked (the push gate audits this list)
+learnings/
+signing/
+.env
+.env.*
+
+# Added by ggshield
+.cache_ggshield

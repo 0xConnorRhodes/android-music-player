@@ -1,6 +1,5 @@
 package com.connor.music_player.sync
 
-import com.connor.music_player.BuildConfig
 import okhttp3.Credentials
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -11,31 +10,42 @@ import org.json.JSONObject
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
+/** One sync connection, read fresh from Settings for every call: filling
+ *  the fields in turns sync on without a process restart, and clearing any
+ *  of them turns it off. */
+data class SyncConfig(val url: String, val db: String, val user: String, val password: String)
+
 /**
- * Minimal CouchDB client for the infra-music_player database, following
- * the Podcasts SyncApi shape: Basic auth with the build-time credentials,
- * reads through _all_docs (GET-by-id paths with %2F get mangled by the
- * Caddy proxy), writes as GET-rev-then-PUT with one 409 retry, bulk
- * writes through _bulk_docs.
+ * Minimal CouchDB client for the sync database, following the Podcasts
+ * SyncApi shape: Basic auth with the user-entered credentials, reads
+ * through _all_docs (GET-by-id paths with %2F get mangled by some
+ * proxies), writes as GET-rev-then-PUT with one 409 retry, bulk writes
+ * through _bulk_docs. Nothing is baked into the build: the connection
+ * comes from [config], read fresh per call, and while it returns null
+ * (sync not configured) every method reads as a miss.
  */
 class CouchApi(
-    private val dbName: String = DB_NAME,
-    baseUrl: String? = null,
     private val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
-        .build()
+        .build(),
+    private val config: () -> SyncConfig? = { null }
 ) {
-    // The base-url override exists for unit tests (a closed local port
-    // stands in for an unreachable CouchDB); production always passes
-    // the default and lands on BuildConfig.COUCH_URL.
-    private val base = (baseUrl ?: BuildConfig.COUCH_URL).trimEnd('/') + "/" + dbName
-    private val auth = Credentials.basic(BuildConfig.COUCH_USER, BuildConfig.COUCH_PASSWORD)
+    /** The connection for one call: (dbUrl, Authorization header), or null
+     *  when sync is not configured (every method then reads as a miss). */
+    private fun session(): Pair<String, String>? {
+        val c = config() ?: return null
+        val url = c.url.trimEnd('/')
+        if (url.isBlank() || c.db.isBlank() || c.user.isBlank()) return null
+        return "$url/${c.db}" to Credentials.basic(c.user, c.password)
+    }
+
     private val jsonType = "application/json; charset=utf-8".toMediaType()
 
     /** Fetch docs by exact ids via _all_docs?keys=. Missing ids are absent. */
     fun getDocs(ids: List<String>): Map<String, JSONObject> {
         if (ids.isEmpty()) return emptyMap()
+        val (base, auth) = session() ?: return emptyMap()
         val body = JSONObject().put("keys", JSONArray(ids)).toString()
         val req = Request.Builder()
             .url("$base/_all_docs?include_docs=true")
@@ -56,6 +66,7 @@ class CouchApi(
 
     /** All docs whose _id starts with [prefix], via a range query. */
     fun getByPrefix(prefix: String): List<JSONObject> {
+        val (base, auth) = session() ?: return emptyList()
         val start = URLEncoder.encode("\"$prefix\"", "UTF-8")
         val end = URLEncoder.encode("\"$prefix\\ufff0\"", "UTF-8")
         val req = Request.Builder()
@@ -126,6 +137,8 @@ class CouchApi(
     }
 
     private fun executePut(id: String, doc: JSONObject): PutAttempt {
+        val (base, auth) = session()
+            ?: return PutAttempt(false, null, "sync not configured")
         val encodedId = URLEncoder.encode(id, "UTF-8").replace("+", "%20")
         val req = Request.Builder()
             .url("$base/$encodedId")
@@ -168,6 +181,7 @@ class CouchApi(
     }
 
     private fun postBulkChunk(arr: JSONArray): Int {
+        val (base, auth) = session() ?: return 0
         val req = Request.Builder()
             .url("$base/_bulk_docs")
             .header("Authorization", auth)

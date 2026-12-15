@@ -8,9 +8,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /** SharedPreferences-backed settings, Podcasts-store style. */
-class SettingsStore(context: Context) {
+class SettingsStore(context: Context, cipher: SecretCipher = KeystoreCipher()) {
     private val prefs: SharedPreferences =
         context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    private val cipher = cipher
 
     /** Swipe down on the full player to dismiss it: commit distance in dp. */
     private val _dismissSwipeDp = MutableStateFlow(
@@ -78,6 +79,56 @@ class SettingsStore(context: Context) {
     val legacyMusicRootPath: String?
         get() = prefs.getString(KEY_MUSIC_ROOT, null)
 
+    // ---- server settings, entered once in Settings -----------------------
+    // The CouchDB connection: sync (playlists, the track catalog, the
+    // now-playing document) runs only when all four fields are set. The
+    // stored password is Keystore-encrypted; a value that fails to decrypt
+    // (a restored-from-backup prefs file, a Keystore reset) reads as unset,
+    // which just means sync stays off until it is entered again.
+    private val _couchUrl = MutableStateFlow(prefs.getString(KEY_COUCH_URL, "").orEmpty())
+    val couchUrl: StateFlow<String> = _couchUrl
+    // The database name is part of the sync contract (CouchApi.DB_NAME,
+    // shared with the web player), not a credential, so it starts
+    // prefilled; the user can still change or clear it.
+    private val _couchDbName = MutableStateFlow(prefs.getString(KEY_COUCH_DB, null) ?: DEFAULT_SYNC_DB)
+    val couchDbName: StateFlow<String> = _couchDbName
+    private val _couchUser = MutableStateFlow(prefs.getString(KEY_COUCH_USER, "").orEmpty())
+    val couchUser: StateFlow<String> = _couchUser
+    private val _couchPassword = MutableStateFlow(decryptSecret(prefs.getString(KEY_COUCH_PASSWORD, null)))
+    val couchPassword: StateFlow<String> = _couchPassword
+
+    /** True when sync has everything it needs. The sync gate reads this
+     *  per call, so filling the fields in turns sync on without a process
+     *  restart. */
+    fun syncConfigured(): Boolean =
+        _couchUrl.value.isNotBlank() && _couchDbName.value.isNotBlank() &&
+            _couchUser.value.isNotBlank() && _couchPassword.value.isNotBlank()
+
+    fun setCouchUrl(url: String) {
+        _couchUrl.value = url.trim().trimEnd('/')
+        prefs.edit { putString(KEY_COUCH_URL, _couchUrl.value) }
+    }
+
+    fun setCouchDbName(db: String) {
+        _couchDbName.value = db.trim()
+        prefs.edit { putString(KEY_COUCH_DB, _couchDbName.value) }
+    }
+
+    fun setCouchUser(user: String) {
+        _couchUser.value = user.trim()
+        prefs.edit { putString(KEY_COUCH_USER, _couchUser.value) }
+    }
+
+    fun setCouchPassword(password: String) {
+        _couchPassword.value = password
+        prefs.edit { putString(KEY_COUCH_PASSWORD, cipher.encrypt(password)) }
+    }
+
+    private fun decryptSecret(stored: String?): String {
+        if (stored.isNullOrBlank()) return ""
+        return runCatching { cipher.decrypt(stored) }.getOrDefault("")
+    }
+
     /** Device name stamped on CouchDB documents this phone writes. */
     val deviceName: String
         get() = prefs.getString(KEY_DEVICE_NAME, null)
@@ -100,5 +151,10 @@ class SettingsStore(context: Context) {
         private const val KEY_MUSIC_ROOT_URI = "musicRootUri"
         private const val KEY_MUSIC_ROOT_NAME = "musicRootName"
         private const val KEY_DEVICE_NAME = "deviceName"
+        const val DEFAULT_SYNC_DB = "infra-music_player"
+        private const val KEY_COUCH_URL = "couchUrl"
+        private const val KEY_COUCH_DB = "couchDbName"
+        private const val KEY_COUCH_USER = "couchUser"
+        private const val KEY_COUCH_PASSWORD = "couchPassword"
     }
 }

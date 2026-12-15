@@ -7,6 +7,7 @@ import com.connor.music_player.data.QueueStore
 import com.connor.music_player.data.SettingsStore
 import com.connor.music_player.player.PlayerConnection
 import com.connor.music_player.sync.CouchApi
+import com.connor.music_player.sync.SyncConfig
 import com.connor.music_player.sync.SyncEngine
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertFalse
@@ -26,7 +27,7 @@ import org.robolectric.RobolectricTestRunner
 class SyncEngineLoadedTest {
 
     private fun engine(playlists: PlaylistStore, online: () -> Boolean) = SyncEngine(
-        api = CouchApi(dbName = "unused-by-this-test", baseUrl = "http://127.0.0.1:1"),
+        api = CouchApi(config = { SyncConfig("http://127.0.0.1:1", "unused-by-this-test", "test", "test") }),
         library = LibraryStore(ApplicationProvider.getApplicationContext()),
         playlists = playlists,
         queue = QueueStore(ApplicationProvider.getApplicationContext()),

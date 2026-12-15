@@ -31,7 +31,7 @@ class CouchApiTest {
     fun setUp() {
         server = MockWebServer()
         server.start()
-        api = CouchApi(dbName = "infra-music_player", baseUrl = server.url("/").toString())
+        api = CouchApi(config = { SyncConfig(server.url("/").toString(), "infra-music_player", "test", "test") })
     }
 
     @After
@@ -90,7 +90,7 @@ class CouchApiTest {
         assertNull(report.attempts.single().error)
 
         // connection refused on a closed port -> exception, no http code
-        val dead = CouchApi(dbName = "infra-music_player", baseUrl = "http://127.0.0.1:1")
+        val dead = CouchApi(config = { SyncConfig("http://127.0.0.1:1", "infra-music_player", "test", "test") })
         val failed = dead.putDocReported(JSONObject().put("_id", "command:x"), knownNew = true)
         assertFalse(failed.ok)
         assertTrue(failed.attempts.single().error!!.isNotBlank())

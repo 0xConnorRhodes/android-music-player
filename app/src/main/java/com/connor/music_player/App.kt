@@ -12,6 +12,7 @@ import com.connor.music_player.data.SettingsStore
 import com.connor.music_player.player.PlayerConnection
 import com.connor.music_player.sync.CatalogSyncWorker
 import com.connor.music_player.sync.CouchApi
+import com.connor.music_player.sync.SyncConfig
 import com.connor.music_player.sync.DeleteRequests
 import com.connor.music_player.sync.SyncEngine
 import kotlinx.coroutines.CoroutineScope
@@ -117,15 +118,24 @@ class App : Application() {
             null
         }
         markerThread?.join(2_000)
+        val e2eDbOverride = couchDbName.takeIf { it != CouchApi.DB_NAME }
+        val syncConfig: () -> SyncConfig? = {
+            if (settings.syncConfigured()) SyncConfig(
+                url = settings.couchUrl.value,
+                db = e2eDbOverride ?: settings.couchDbName.value,
+                user = settings.couchUser.value,
+                password = settings.couchPassword.value
+            ) else null
+        }
         sync = SyncEngine(
-            api = CouchApi(dbName = couchDbName),
+            api = CouchApi(config = syncConfig),
             library = library,
             playlists = playlists,
             queue = queue,
             player = player,
             deviceName = { settings.deviceName },
-            online = { isOnline() },
-            resultApi = CouchApi(dbName = couchDbName, client = resultHttpClient)
+            online = { isOnline() && settings.syncConfigured() },
+            resultApi = CouchApi(client = resultHttpClient, config = syncConfig)
         )
 
         applicationScope.launch {

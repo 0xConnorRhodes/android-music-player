@@ -6,18 +6,48 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-// Version is read from version.properties (gitignored, bumped by
-// scripts/bin/android-release) so release bumps don't dirty the tracked
-// build.gradle.kts. See configs/agents/skills/android-build-files.
+// Version is read from version.properties (tracked, bumped by the
+// release script) so release bumps don't dirty this build file.
 val versionProps = Properties().apply {
     val f = rootProject.file("version.properties")
     if (f.isFile) f.inputStream().use { load(it) }
 }
 
-apply(from = rootProject.file("../forge-secrets.gradle"))
-
-fun forgeSecret(property: String, extract: String): String =
-    (extra["forgeSecretLiteral"] as groovy.lang.Closure<*>).call(property, extract) as String
+// Machine-local build configuration (never tracked; template:
+// local.properties.example at the repo root). It lives at
+// ~/.config/music-player/local.properties so every checkout and
+// worktree on the machine shares one file. The build fails without
+// it rather than silently running on placeholder values.
+val machineConfig = Properties().apply {
+    val f = File(System.getProperty("user.home"), ".config/music-player/local.properties")
+    if (!f.isFile) {
+        throw GradleException(
+            "Missing machine-local build config: ${f.path}\n" +
+                "Copy local.properties.example to that path and fill in real values."
+        )
+    }
+    f.inputStream().use { load(it) }
+}
+fun machineConfigPath(key: String): File {
+    val raw = machineConfig.getProperty(key)
+        ?: throw GradleException(
+            "Machine-local build config is missing required key: $key\n" +
+                "See local.properties.example at the repo root."
+        )
+    val expanded = if (raw.startsWith("~")) {
+        File(System.getProperty("user.home"), raw.drop(1).trimStart('/'))
+    } else {
+        File(raw)
+    }
+    if (!expanded.isFile) {
+        throw GradleException(
+            "Machine-local build config key $key points at a file that " +
+                "does not exist: ${expanded.path}"
+        )
+    }
+    return expanded
+}
+val debugKeystore = machineConfigPath("musicplayer.debugKeystore")
 
 android {
     namespace = "com.connor.music_player"
@@ -31,21 +61,9 @@ android {
         versionCode = (versionProps.getProperty("versionCode") ?: "1").toInt()
         versionName = versionProps.getProperty("versionName") ?: "1"
         vectorDrawables { useSupportLibrary = true }
-        buildConfigField(
-            "String",
-            "COUCH_URL",
-            "\"https://db.example.com\""
-        )
-        buildConfigField(
-            "String",
-            "COUCH_USER",
-            "\"connor\""
-        )
-        buildConfigField(
-            "String",
-            "COUCH_PASSWORD",
-            forgeSecret("couchPassword", """["couchdb"]["adminPassword"]""")
-        )
+        // No credentials are baked into the build: the CouchDB sync
+        // connection is entered on device in Settings (see
+        // SettingsStore), and nothing here names a server.
         // Remote commands arrive as Muse Launcher intent firings into
         // .remote.RemoteCommandActivity (v4). The old /music command
         // backend (SERVER_API_BASE + its x-music-token) and the Ed25519
@@ -60,7 +78,18 @@ android {
         )
     }
 
+    signingConfigs {
+        // Explicit debug signing from the machine-local config, so the
+        // keystore (the install identity) is never a silent default.
+        getByName("debug") {
+            storeFile = debugKeystore
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("debug")
+        }
         release {
             isMinifyEnabled = false
         }

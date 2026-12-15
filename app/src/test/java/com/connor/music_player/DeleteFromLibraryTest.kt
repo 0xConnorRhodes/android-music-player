@@ -10,6 +10,7 @@ import com.connor.music_player.data.SettingsStore
 import com.connor.music_player.data.Track
 import com.connor.music_player.player.PlayerConnection
 import com.connor.music_player.sync.CouchApi
+import com.connor.music_player.sync.SyncConfig
 import com.connor.music_player.sync.SyncEngine
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
@@ -178,7 +179,7 @@ class DeleteFromLibraryTest {
     // --- Sync engine verdicts ---------------------------------------------------
 
     private fun engine(online: () -> Boolean) = SyncEngine(
-        api = CouchApi(dbName = "unused-by-this-test", baseUrl = "http://127.0.0.1:1"),
+        api = CouchApi(config = { SyncConfig("http://127.0.0.1:1", "unused-by-this-test", "test", "test") }),
         library = LibraryStore(context()),
         playlists = PlaylistStore(context()),
         queue = QueueStore(context()),

@@ -17,6 +17,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
@@ -25,9 +26,13 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.connor.music_player.App
 import com.connor.music_player.data.SettingsStore
@@ -49,6 +54,18 @@ fun SettingsScreen(onBack: () -> Unit, onPickFolder: () -> Unit) {
     val preampWith by app.settings.preampWithDb.collectAsState()
     val preampWithout by app.settings.preampWithoutDb.collectAsState()
     val rootName by app.settings.musicRootName.collectAsState()
+    // Sync fields. Seeded from the store once; saved by the section's
+    // Save button (the store is re-read per sync call, so saving is
+    // live). The password field starts blank: the stored secret never
+    // comes back to the screen, and saving without retyping it keeps
+    // the stored one.
+    val couchUrl by app.settings.couchUrl.collectAsState()
+    val couchDbName by app.settings.couchDbName.collectAsState()
+    val couchUser by app.settings.couchUser.collectAsState()
+    var urlField by remember(couchUrl) { mutableStateOf(couchUrl) }
+    var dbField by remember(couchDbName) { mutableStateOf(couchDbName) }
+    var userField by remember(couchUser) { mutableStateOf(couchUser) }
+    var passwordField by remember(couchUser) { mutableStateOf("") }
     val rootUri by app.settings.musicRootUri.collectAsState()
     val tracks by app.library.tracks.collectAsState()
     val scanning by app.library.scanning.collectAsState()
@@ -144,6 +161,58 @@ fun SettingsScreen(onBack: () -> Unit, onPickFolder: () -> Unit) {
                     "(result docs land in the same CouchDB database). " +
                     "Device: ${app.settings.deviceName}."
             )
+
+            Spacer(Modifier.height(16.dp))
+            SettingHeading("Sync (CouchDB)")
+            SettingNote(
+                "Playlists, the track catalog, and the now-playing document " +
+                    "sync through a CouchDB database of your own. Configured " +
+                    "once here; sync runs as soon as every field is set, and " +
+                    "stays off until then."
+            )
+            OutlinedTextField(
+                value = urlField,
+                onValueChange = { urlField = it },
+                label = { Text("Server URL") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+            )
+            OutlinedTextField(
+                value = dbField,
+                onValueChange = { dbField = it },
+                label = { Text("Database") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+            )
+            OutlinedTextField(
+                value = userField,
+                onValueChange = { userField = it },
+                label = { Text("Username") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+            )
+            OutlinedTextField(
+                value = passwordField,
+                onValueChange = { passwordField = it },
+                label = { Text(if (app.settings.couchPassword.value.isBlank()) "Password" else "Password (stored; type to replace)") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+            )
+            val syncOn = app.settings.syncConfigured()
+            Text(
+                if (syncOn) "Configured - sync on" else "Not configured - sync off",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (syncOn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp)
+            )
+            androidx.compose.material3.TextButton(onClick = {
+                app.settings.setCouchUrl(urlField)
+                app.settings.setCouchDbName(dbField)
+                app.settings.setCouchUser(userField)
+                if (passwordField.isNotEmpty()) app.settings.setCouchPassword(passwordField)
+                passwordField = ""
+            }) { Text("Save sync settings") }
 
             Spacer(Modifier.height(16.dp))
             SettingHeading("Library")

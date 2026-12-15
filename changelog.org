@@ -1,3 +1,21 @@
+* Sync credentials move to Settings; the app lives in its own repo
+
+<2026-12-15 Tue>
+
+The app now lives in its own repository, split out of the monorepo
+it grew up in, with its history carried over.
+
+Nothing is baked into the build any more. The CouchDB sync
+connection (server URL, database, username, password) is entered
+once in the new Sync section of Settings; the password is stored
+Keystore-encrypted, sync stays off until all four fields are set,
+and filling them in turns sync on without a restart. Until now the
+app connected with a build-time credential.
+
+If you sync, re-enter the connection once in Settings after
+updating; your playlists, library, and other settings carry over
+untouched.
+
 * Add the current song to a playlist from Now Playing (v30)
 
 <2026-12-07 Mon>

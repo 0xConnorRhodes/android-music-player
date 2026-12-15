@@ -10,7 +10,7 @@ let
   androidSdk = pkgs.androidenv.composeAndroidPackages {
     platformVersions = [ "35" ];
     buildToolsVersions = [ "35.0.0" ];
-    platformToolsVersion = "37.0.1";
+    platformToolsVersion = "37.0.0";
     includeEmulator = false;
     includeSystemImages = false;
   };

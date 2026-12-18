@@ -1,6 +1,5 @@
 * Sync credentials move to Settings; the app lives in its own repo
 
-<2026-12-15 Tue>
 
 The app now lives in its own repository, split out of the monorepo
 it grew up in, with its history carried over.
@@ -18,7 +17,6 @@ untouched.
 
 * Add the current song to a playlist from Now Playing (v30)
 
-<2026-12-07 Mon>
 
 The Now Playing top bar gains a three vertical dots menu at the
 top right, next to the queue icon. Its first item, "Add to
@@ -32,7 +30,6 @@ before.
 
 * Delete a song from the library (v25)
 
-<2026-12-06 Sun>
 
 The per-track overflow menu (Play next / Play last / Add to
 playlist) gains "Delete from library". A confirmation dialog names
@@ -53,7 +50,6 @@ surfaces its raw error in a dismissible banner at the top of the
 main screen.
 * Add-to-playlist picker lists most recently edited playlists first (v24)
 
-<2026-12-06 Sun>
 
 The Add to playlist sheet now orders playlists by their updatedAt
 stamp, most recently edited first, with name order breaking ties.
@@ -67,7 +63,6 @@ order is unchanged.
 
 * Installed app name is "Music" (v23)
 
-<2026-12-05 Sat>
 
 The app_name string (the manifest's application label) is now
 "Music" instead of "Music Player", so the installed app shows as
@@ -78,7 +73,6 @@ catalog key App Manager matches on are unchanged.
 
 * Cold-start commands wait for the library; queued result docs retry on their own (v22)
 
-<2026-12-05 Sat>
 
 Two defects from one live failure (a play command for Hibari,
 2026-12-05):
@@ -114,7 +108,6 @@ further command, delivered by the bounded retry.
 
 * Bottom navigation bar is back to its spec height (v21)
 
-<2026-12-05 Sat>
 
 The bottom navigation bar (Playlists / Tracks / Albums / Artists)
 rendered about 28dp taller than its 80dp spec, with empty space
@@ -133,7 +126,6 @@ the mini player row with scenario 13's method (91dp +/-10,
 unchanged), with status-bar legibility checks on the screenshots.
 
 * Play/pause gestures work on tracks with no album art (v20)
-<2026-12-04 Fri>
 
 On the player page, the double-tap and two-finger-tap play/pause
 gestures were attached only when the track had artwork: the whole
@@ -155,7 +147,6 @@ postures; scenario 11's fixture comment no longer claims the pane
 only exists with artwork.
 
 * Playlist detail rows play when tapped after a cold start (v19)
-<2026-12-03 Thu>
 
 Opening a playlist right after launching the app (Recently Added
 was the one Connor hit) showed its tracks as plain file names,
@@ -183,7 +174,6 @@ into the detail resolves the rows without leaving the screen and
 plays a tapped row.
 
 * v18: mini player bar is 20% shorter
-<2026-12-02 Wed>
 
 The v16 mini player bar was taller than Connor wants. Its row is
 91dp, down from 114dp (20% shorter). The album art scales with
@@ -208,7 +198,6 @@ any mini player interaction; the two-finger gesture lives on
 the full player art, which this change does not touch.
 
 * v17: Recently Added, a dynamic playlist backed by CouchDB
-<2026-12-02 Wed>
 
 A "Recently Added" playlist now sits pinned at the top of the
 Playlists tab: the 50 most recently added library tracks, newest
@@ -260,7 +249,6 @@ first-run settled state; web pytest suite covers the pinned
 listing, the marker surviving web writes, and the read-only API.
 
 * v16: mini player bar is 50% taller
-<2026-12-02 Wed>
 
 The mini player bar was too short to tap comfortably. Its row is
 114dp, up from 76dp. The album art scales with it, 56dp to 84dp,
@@ -282,7 +270,6 @@ with no failure assertion but did not finish before the run
 timed out under concurrent e2e load on the ThinkPad.
 
 * v15: two-finger tap uses the cover pulse, not the burst
-<2026-12-01 Tue>
 
 Two-finger tap on the album art now uses the cover pulse from the
 Audiobooks and Podcasts players instead of the double-tap burst it
@@ -305,7 +292,6 @@ sample ring, while keeping the play/pause and MediaSession toggle
 assertions. 11-double-tap-toggle still passes unchanged.
 
 * v14: two-finger tap on the album art toggles play/pause
-<2026-11-30 Mon>
 
 Tapping the album art on the player page with two fingers now toggles
 play/pause with the exact same burst as the v11 double-tap: the 88dp
@@ -333,7 +319,6 @@ and the fold AVD in both postures, with status-bar legibility checks.
 11-double-tap-toggle still passes.
 
 * Cold-start gardening (e2e): playlists load in the background, e2e marker read off main
-<2026-11-26 Thu>
 
 The cold-start e2e scenario caught PlaylistStore parsing
 playlists.json in its state initializer on the App.onCreate thread
@@ -345,7 +330,6 @@ debug-only e2e CouchDB marker file is also read on a joined
 background thread instead of in onCreate.
 
 * Cold-start gardening: library index and queue loads move off the constructor
-<2026-11-26 Thu>
 
 LibraryStore parsed library-index.json in its init block and
 QueueStore parsed queue.json in its state initializer, both on the
@@ -357,7 +341,6 @@ never overwrite the saved queue. Found by the new run-checks
 cold-start check.
 
 * v12: Add-to-playlist sheet: "New playlist" can no longer be pushed off screen
-<2026-11-26 Thu>
 
 Gardening pass (overlay controls fully visible without scrolling): the
 sheet listed playlists in a plain Column, so enough playlists pushed
@@ -369,7 +352,6 @@ inside the sheet and the New playlist row stays fully on screen.
 postures.
 
 * v11: double-tap the album art toggles play/pause (podcasts-style burst) + bottom-controls spacing bump (provisional)
-<2026-11-22 Sat>
 
 Two changes in one release.
 
@@ -405,7 +387,6 @@ edge). PROVISIONAL: pending Connor's sign-off on the screenshot in
 pane keeps 12dp (its controls are centered, not at the edge).
 
 * e2e: 08/09/10 can no longer leak test playlists into production
-<2026-11-20 Thu>
 
 08-cold-start's fixtures (Cold Start Mix, Cloud Arrives) kept landing
 in the production infra-music_player database and syncing to Connor's
@@ -419,7 +400,6 @@ same as 01-library. The 16 junk docs already in production were
 tombstoned (deleted=true); only the 5 real playlists remain live.
 
 * remote-command receipt ack, stage trace, and the fast result path
-<2026-11-20 Thu>
 
 The v4 remote front door proved only "the agent sent it"; nothing on the
 phone recorded when the command was RECEIVED or where its latency went
@@ -460,7 +440,6 @@ Muse Launcher (its own release) adds delivery-leg timing
 gadget results for the correlation.
 
 * remote front door guarded by the shared Forge signature permission
-<2026-11-19 Thu>
 
 The v4 remote entry point (.remote.RemoteCommandActivity) was exported
 with no android:permission - anything on the phone could start a play
@@ -475,7 +454,6 @@ start). e2e note: 07-launcher-command's `am start` stand-in now runs
 as adb root - uid 2000 shell is denied by the signature permission.
 
 * v8: player-page artist/album links + fuzzy search (sublime-fuzzy)
-<2026-11-17 Mon>
 
 Two changes in one pass, pinned by the new e2e 10-links-fuzzy-search
 (both pooled AVDs, full behavior sequence per posture, screenshots read
@@ -525,7 +503,6 @@ activity draws; the empty-note-never-shows property is unchanged.
 grant, which is slower than the suite path where 01 already granted.
 
 * v7: player page cleanup - readout gone, artwork viewer, queue wrap-around, previous rewind, header pull-search
-<2026-11-17 Mon>
 
 Five player-page changes in one pass, all pinned by the new e2e
 09-player-changes on both pooled AVDs (phone wm-unfolded leg; real
@@ -581,7 +558,6 @@ respectively; verified failing identically on the parent commit
 pre-existing.md). The fold AVD passes 03/04/05/07/08 and the new 09.
 
 * v6: the player's repeat button toggles between repeat one and repeat all - repeat off is out of the cycle
-<2026-11-15 Sun>
 
 The player page's repeat button used to cycle three states (repeat off
 → repeat one → repeat all → back to off); the off stop is gone.
@@ -606,7 +582,6 @@ displayed state per posture; on the phone AVD the unfolded leg is the
 usual wm-size override.
 
 * v5: the Playlists tab no longer flashes "No playlists yet" on a cold start
-<2026-11-14 Sat>
 
 Reopening the app after a force quit (or a background kill) showed the
 Playlists tab's empty-state message for a second or two before the
@@ -659,7 +634,6 @@ snapshot recovery, corrupt-file safety, and the loaded gate (including
 the offline and failed-network paths in SyncEngine).
 
 * v4: remote commands arrive as Muse Launcher intents; the push path is gone
-<2026-11-14 Sat>
 
 the agent's playback commands no longer come in as signed UnifiedPush
 pushes - they are Muse Launcher `intent` firings into a new exported
@@ -695,7 +669,6 @@ unfolded screenshots; the old live-backend scenarios (04, 06) are
 archived with the backend.
 
 * v3: remote commands survive stale device rows, refusals report back, and the cold path stops dying to the FGS ANR
-<2026-11-12 Thu>
 
 The 9:33 PM incident: the agent's play command got push_status 200 and
 sat at "sent" forever - nothing played, nothing reported, no sign of
@@ -753,7 +726,6 @@ so the permission is granted before that matters. Screenshots of the
 banner read in both folded and unfolded postures.
 
 * v2: SAF folder picker replaces all-files access, swipeable tabs, mini player hides under the full player, new icon
-<2026-11-12 Thu>
 
 Storage access, at Connor's request: v1 held MANAGE_EXTERNAL_STORAGE
 (all-files access) and read the music folder by raw path. v2 removes
@@ -858,7 +830,6 @@ assertion on that path, with unfolded screenshots of the search
 overlay and the player for the insets check.
 
 * v1 - first release: library player with CouchDB playlists, pull-down search, ReplayGain, and the agent remote control
-<2026-11-12 Thu>
 
 A new app: a player for the synced music folder only (MediaStore is
 never touched), built on the Podcasts architecture. Design was settled

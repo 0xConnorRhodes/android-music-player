@@ -1,4 +1,4 @@
-* Test media fixtures are generated, not tracked
+* Test media fixtures are generated, not tracked (v32)
 
 The four audio fixtures the TagReader tests read (a plain FLAC and
 three ReplayGain-tagged files) were tracked test media, a class the

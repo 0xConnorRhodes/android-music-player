@@ -1,4 +1,15 @@
-* Sync credentials move to Settings; the app lives in its own repo
+* Test media fixtures are generated, not tracked
+
+The four audio fixtures the TagReader tests read (a plain FLAC and
+three ReplayGain-tagged files) were tracked test media, a class the
+push gate never allows. They now come from
+scripts/bin/generate-test-fixtures.py, which Gradle runs before the
+unit tests: two-second sine tones with clearly synthetic tags, no
+real music in them. The files are generated on each machine and
+gitignored, so a fresh clone generates its own and the tests pass
+with no media in git. Nothing the tests assert changed.
+
+* Sync credentials move to Settings; the app lives in its own repo (v31)
 
 
 The app now lives in its own repository, split out of the monorepo

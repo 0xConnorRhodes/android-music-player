@@ -167,3 +167,11 @@ dependencies {
     testImplementation("androidx.compose.ui:ui-test-junit4")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
+
+// Media test fixtures are a never-tracked class; they are synthesized
+// locally by scripts/bin/generate-test-fixtures.py (ffmpeg) if missing.
+val generateTestFixtures = tasks.register<Exec>("generateTestFixtures") {
+  workingDir = rootProject.projectDir
+  commandLine("python3", "scripts/bin/generate-test-fixtures.py")
+}
+tasks.withType<Test>().configureEach { dependsOn(generateTestFixtures) }

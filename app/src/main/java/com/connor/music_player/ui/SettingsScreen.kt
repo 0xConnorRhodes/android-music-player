@@ -32,9 +32,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.connor.music_player.App
+import com.connor.music_player.data.ConnectionTest
 import com.connor.music_player.data.SettingsStore
 import com.connor.music_player.tags.ReplayGainMode
 import kotlinx.coroutines.launch
@@ -46,7 +48,11 @@ import kotlinx.coroutines.launch
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(onBack: () -> Unit, onPickFolder: () -> Unit) {
+fun SettingsScreen(
+    onBack: () -> Unit,
+    onPickFolder: () -> Unit,
+    pendingImportUri: String? = null,
+) {
     val app = App.get()
     val scope = rememberCoroutineScope()
     val dismissDp by app.settings.dismissSwipeDp.collectAsState()
@@ -162,6 +168,8 @@ fun SettingsScreen(onBack: () -> Unit, onPickFolder: () -> Unit) {
                     "Device: ${app.settings.deviceName}."
             )
 
+            ImportSection(pendingUri = pendingImportUri)
+
             Spacer(Modifier.height(16.dp))
             SettingHeading("Sync (CouchDB)")
             SettingNote(
@@ -213,6 +221,32 @@ fun SettingsScreen(onBack: () -> Unit, onPickFolder: () -> Unit) {
                 if (passwordField.isNotEmpty()) app.settings.setCouchPassword(passwordField)
                 passwordField = ""
             }) { Text("Save sync settings") }
+            // Test connection: the values as typed (a just-typed password
+            // that has not saved yet still counts), raw result shown.
+            var testResult by remember { mutableStateOf<String?>(null) }
+            var testing by remember { mutableStateOf(false) }
+            val scope = rememberCoroutineScope()
+            androidx.compose.material3.TextButton(onClick = {
+                if (testing) return@TextButton
+                testing = true
+                testResult = null
+                scope.launch {
+                    testResult = ConnectionTest.couch(
+                        urlField, dbField, userField,
+                        passwordField.ifEmpty { app.settings.couchPassword.value },
+                    )
+                    testing = false
+                }
+            }) { Text(if (testing) "Testing..." else "Test connection") }
+            testResult?.let {
+                Text(
+                    it.replace("\n", " | "),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = if (it.startsWith("OK")) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.error,
+                )
+            }
 
             Spacer(Modifier.height(16.dp))
             SettingHeading("Library")

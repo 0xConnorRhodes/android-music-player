@@ -95,6 +95,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // A settings bundle opened from the synced settings folder (a
+        // VIEW intent for a JSON file): park it for the settings page,
+        // which the nav pushes for the one approval tap.
+        if (intent?.action == android.content.Intent.ACTION_VIEW &&
+            intent.type == "application/json"
+        ) {
+            intent.data?.let { App.get().pendingImportUri.value = it }
+        }
         // Queued command result/ack docs flush when the UI opens too:
         // the other triggers are the next remote command, process
         // start, and the ResultFlushWorker retry, and opening the app
@@ -127,6 +135,15 @@ private fun AppNav() {
     val scope = rememberCoroutineScope()
     val nav = rememberNavController()
     var searchOpen by rememberSaveable { mutableStateOf(false) }
+    // A settings bundle opened from outside pushes Settings to the top
+    // so the import section is front and center with its approval tap.
+    val pendingImportUri = App.get().pendingImportUri.value
+    LaunchedEffect(pendingImportUri) {
+        if (pendingImportUri != null) {
+            nav.navigate("settings?importUri=" + Uri.encode(pendingImportUri.toString()))
+            App.get().pendingImportUri.value = null
+        }
+    }
     val pullState = rememberPullToSearchState(onTrigger = { searchOpen = true })
 
     // The library folder picker (audiobook player pattern): the system
@@ -318,8 +335,12 @@ private fun NavRoutes(
                 }
             )
         }
-        composable("settings") {
-            SettingsScreen(onBack = { nav.popBackStack() }, onPickFolder = onPickFolder)
+        composable("settings?importUri={importUri}") { entry ->
+            SettingsScreen(
+                onBack = { nav.popBackStack() },
+                onPickFolder = onPickFolder,
+                pendingImportUri = entry.arguments?.getString("importUri"),
+            )
         }
     }
 }

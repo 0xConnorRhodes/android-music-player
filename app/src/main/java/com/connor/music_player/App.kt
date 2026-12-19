@@ -1,5 +1,6 @@
 package com.connor.music_player
 
+import androidx.compose.runtime.mutableStateOf
 import android.app.Application
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -28,6 +29,13 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 class App : Application() {
+
+    /** A settings bundle opened from outside (the synced settings
+     *  folder): MainActivity captures the VIEW intent here, the nav
+     *  pushes Settings, and the import section takes the file with
+     *  one approval tap, then this clears. */
+    val pendingImportUri = mutableStateOf<android.net.Uri?>(null)
+
     /** Scope for background work that outlives a screen. */
     val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 

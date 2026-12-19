@@ -1,3 +1,24 @@
+* Settings import and Test connection for the sync section
+
+First setup no longer means typing the server details by hand. The
+settings page gains an Import settings section at the top: pick a
+settings bundle file from the synced folder (or open one straight
+from the folder browser, which routes into the app as a VIEW intent
+and lands on Settings), see which fields it fills, approve once, and
+every value lands through the same store the Save button writes with
+(the password Keystore-encrypted exactly as if typed). The sync
+section is then probed and the raw outcome shown verbatim - the same
+request the new Test connection button makes (a read of the sync
+database with the values as typed or stored).
+
+Values are never displayed anywhere in the flow: the summary names
+fields, the result names the section. A bundle addressed to another
+app is refused by name before any approval is offered, a malformed
+file shows the raw parse error, and fields the app does not know are
+reported as unused rather than silently dropped. The bundle format is
+generic across apps: JSON with the app id, a format version, and
+simple scalar fields keyed by stable names.
+
 * Test media fixtures are generated, not tracked (v32)
 
 The four audio fixtures the TagReader tests read (a plain FLAC and

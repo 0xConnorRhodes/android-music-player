@@ -1,4 +1,4 @@
-* Settings import and Test connection for the sync section
+* Settings import and Test connection for the sync section (v33)
 
 First setup no longer means typing the server details by hand. The
 settings page gains an Import settings section at the top: pick a

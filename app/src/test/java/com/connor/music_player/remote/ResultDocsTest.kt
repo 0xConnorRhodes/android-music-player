@@ -19,7 +19,7 @@ class ResultDocsTest {
             action = "play_track",
             status = "started",
             reason = null,
-            device = "Pixel 9 Pro Fold",
+            device = "Test Device",
             updatedAtIso = "2026-11-14T10:00:00Z",
         )
         assertEquals("command:abc123", doc.getString("_id"))
@@ -27,7 +27,7 @@ class ResultDocsTest {
         assertEquals("abc123", doc.getString("id"))
         assertEquals("play_track", doc.getString("action"))
         assertEquals("started", doc.getString("status"))
-        assertEquals("Pixel 9 Pro Fold", doc.getString("device"))
+        assertEquals("Test Device", doc.getString("device"))
         assertEquals("muse_launcher", doc.getString("receivedVia"))
         assertEquals("2026-11-14T10:00:00Z", doc.getString("updatedAt"))
         assertFalse(doc.has("reason"))
@@ -62,7 +62,7 @@ class ResultDocsTest {
         val doc = ResultDocs.ackDoc(
             commandId = "abc123",
             action = "play_track",
-            device = "Pixel 9 Pro Fold",
+            device = "Test Device",
             receivedAtIso = "2026-11-20T10:00:00Z",
             coldStart = true,
             processAgeMs = 350,
@@ -71,7 +71,7 @@ class ResultDocsTest {
         assertEquals("command_ack", doc.getString("type"))
         assertEquals("abc123", doc.getString("id"))
         assertEquals("play_track", doc.getString("action"))
-        assertEquals("Pixel 9 Pro Fold", doc.getString("device"))
+        assertEquals("Test Device", doc.getString("device"))
         assertEquals("muse_launcher", doc.getString("receivedVia"))
         assertEquals("2026-11-20T10:00:00Z", doc.getString("receivedAt"))
         assertTrue(doc.getBoolean("coldStart"))

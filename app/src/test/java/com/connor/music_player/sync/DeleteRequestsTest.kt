@@ -21,7 +21,7 @@ class DeleteRequestsTest {
             title = "Technology Solution",
             artist = "Antarcticbreeze",
             album = "Technology Solution",
-            device = "Pixel 9 Pro Fold",
+            device = "Test Device",
             createdAtIso = "2026-12-06T00:00:00Z"
         )
         assertEquals("library_delete_request:req-1", doc.getString("_id"))
@@ -36,7 +36,7 @@ class DeleteRequestsTest {
             doc.getString("relPath"))
         assertEquals("pending", doc.getString("status"))
         assertEquals("2026-12-06T00:00:00Z", doc.getString("createdAt"))
-        assertEquals("Pixel 9 Pro Fold", doc.getString("device"))
+        assertEquals("Test Device", doc.getString("device"))
     }
 
     @Test

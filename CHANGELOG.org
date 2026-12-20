@@ -1,3 +1,11 @@
+* Launch crash fix: the settings-import provider and activity now resolve
+
+The manifest named the ADB settings-import provider and activity in
+the wrong package, so Android could not instantiate the provider at
+process start and the app crashed on launch. The names now match
+the classes, and a unit test checks that every manifest component
+resolves to a real class.
+
 * Settings import over ADB: the bundle applies from adb shell, gated like the in-app import (v36)
 
 The settings bundle the in-app import takes now also arrives over

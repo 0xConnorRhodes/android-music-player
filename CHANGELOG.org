@@ -1,4 +1,4 @@
-* Launch crash fix: the settings-import provider and activity now resolve
+* Launch crash fix: the settings-import provider and activity now resolve (v37)
 
 The manifest named the ADB settings-import provider and activity in
 the wrong package, so Android could not instantiate the provider at

@@ -139,6 +139,22 @@ class SettingsStore(context: Context, cipher: SecretCipher = KeystoreCipher()) {
         prefs.edit { putString(KEY_DEVICE_NAME, name) }
     }
 
+    var serverUrl: String
+        get() = prefs.getString("serverUrl", "") ?: ""
+        set(v) { prefs.edit { putString("serverUrl", v) } }
+    var serverToken: String
+        get() = decryptSecret(prefs.getString("serverToken", null))
+        set(v) { prefs.edit { putString("serverToken", cipher.encrypt(v)) } }
+    var downloadEverything: Boolean
+        get() = prefs.getBoolean("downloadEverything", false)
+        set(v) { prefs.edit { putBoolean("downloadEverything", v) } }
+    var lowStorage: Boolean
+        get() = prefs.getBoolean("lowStorage", false)
+        set(v) { prefs.edit { putBoolean("lowStorage", v) } }
+    var cacheLimitMb: Int
+        get() = prefs.getInt("cacheLimitMb", 300)
+        set(v) { prefs.edit { putInt("cacheLimitMb", v) } }
+
     companion object {
         val DISMISS_SWIPE_OPTIONS = intArrayOf(50, 100, 150, 200)
         const val DEFAULT_DISMISS_SWIPE_DP = 150

@@ -49,6 +49,8 @@ object SettingsImport {
         "Database" to "Playback sync",
         "Username" to "Playback sync",
         "Password" to "Playback sync",
+        "Music server URL" to "Server",
+        "Music server token" to "Server",
     )
 
     /** Parses and validates bundle text. Throws [WrongAppException]

@@ -3,8 +3,10 @@
 #  1. pull down on a list already at its top (Tracks tab),
 #  2. pull down on the title bar from a scrolled position (Albums tab).
 # Either opens the global search overlay; a query returns grouped
-# Songs/Albums/Artists results. Depends on the 01-library seeds.
+# Songs/Albums/Artists results. Seeds the standard three tracks and
+# serves them from the fixture server (standalone-safe).
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/server_lib.sh"
 
 PKG="com.connor.music_player"
 
@@ -13,11 +15,16 @@ pause_nodes() { e2e_dump | grep -o 'content-desc="Pause"' | wc -l; }
 adb_e shell wm size reset >/dev/null 2>&1 || true
 adb_e shell wm density reset >/dev/null 2>&1 || true
 adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
-# v2: no storage appops; the SAF grant from 01 stands (and this call
-# re-grants through the picker if the scenario runs standalone).
+music_seed_track "E2E Artist/First Album/01 - Alpha Tone.mp3" "Alpha Tone" "E2E Artist" "First Album" 1 440
+music_seed_track "E2E Artist/First Album/02 - Beta Tone.mp3" "Beta Tone" "E2E Artist" "First Album" 2 550
+music_seed_track "Other Artist/Second Album/01 - Gamma Tone.mp3" "Gamma Tone" "Other Artist" "Second Album" 1 660
+music_fixture_write_manifest
+music_server_start
+music_device_reverse
+music_app_configure_server "$PKG"
+trap music_server_stop EXIT
 e2e_launch "$PKG/.MainActivity"
 e2e_wait_text "Playlists" 30
-e2e_grant_tree_via_picker "Tap to choose the music folder" "Music"
 e2e_tap_text "Tracks"
 e2e_wait_text "Alpha Tone" 20
 

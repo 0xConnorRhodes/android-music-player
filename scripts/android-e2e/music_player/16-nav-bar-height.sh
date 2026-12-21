@@ -14,21 +14,15 @@ adb_e shell wm size reset >/dev/null 2>&1 || true
 adb_e shell wm density reset >/dev/null 2>&1 || true
 adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
 
-if ! adb_e shell "test -f '/sdcard/Music/E2E Artist/First Album/01 - Alpha Tone.mp3'"; then
-    seed() {
-        local rel="$1" title="$2" artist="$3" album="$4" no="$5" freq="$6"
-        local tmp="/tmp/e2e-music-seed.mp3"
-        ffmpeg -v error -y -f lavfi -i "sine=frequency=${freq}:duration=30" \
-            -metadata title="$title" -metadata artist="$artist" \
-            -metadata album="$album" -metadata album_artist="$artist" \
-            -metadata track="$no" -id3v2_version 3 "$tmp"
-        adb_e shell "mkdir -p '/sdcard/Music/$(dirname "$rel")'" >/dev/null
-        adb_e push "$tmp" "/sdcard/Music/$rel" >/dev/null
-    }
-    seed "E2E Artist/First Album/01 - Alpha Tone.mp3" "Alpha Tone" "E2E Artist" "First Album" 1 440
-    seed "E2E Artist/First Album/02 - Beta Tone.mp3" "Beta Tone" "E2E Artist" "First Album" 2 550
-    seed "Other Artist/Second Album/01 - Gamma Tone.mp3" "Gamma Tone" "Other Artist" "Second Album" 1 660
-fi
+. "$(dirname "${BASH_SOURCE[0]}")/server_lib.sh"
+music_seed_track "E2E Artist/First Album/01 - Alpha Tone.mp3" "Alpha Tone" "E2E Artist" "First Album" 1 440
+music_seed_track "E2E Artist/First Album/02 - Beta Tone.mp3" "Beta Tone" "E2E Artist" "First Album" 2 550
+music_seed_track "Other Artist/Second Album/01 - Gamma Tone.mp3" "Gamma Tone" "Other Artist" "Second Album" 1 660
+music_fixture_write_manifest
+music_server_start
+music_device_reverse
+music_app_configure_server "$PKG"
+trap music_server_stop EXIT
 
 # Measure the navigation bar: the smallest near-full-width node that
 # contains the "Tracks" tab label. At spec it is 80dp; with the inset
@@ -76,7 +70,6 @@ PYEOF
 
 e2e_launch "$PKG/.MainActivity"
 e2e_wait_text "Playlists" 30
-e2e_grant_tree_via_picker "Tap to choose the music folder" "Music"
 e2e_tap_text "Tracks"
 e2e_wait_text "Alpha Tone" 20
 if ! e2e_text_on_screen "Pause"; then

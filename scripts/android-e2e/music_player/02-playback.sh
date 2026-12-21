@@ -2,8 +2,8 @@
 # Music Player playback: tapping a track in its album context starts
 # playback with repeat one as the launch default; the mini player and
 # the full player (with the Up Next page) reflect it. Depends on the
-# seed files from 01-library (same AVD, run after it or standalone -
-# it seeds what it needs itself).
+# 01-library fixture server (same AVD, run after it or standalone -
+# it seeds and serves what it needs itself).
 #
 # v2 coverage: while the full player is up, the mini player must NOT
 # be composed at all. The dump owns that assertion: with the player
@@ -20,30 +20,23 @@ PKG="com.connor.music_player"
 adb_e shell wm size reset >/dev/null 2>&1 || true
 adb_e shell wm density reset >/dev/null 2>&1 || true
 adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
-# No storage appops grant in v2; the SAF tree grant comes from the
-# picker (01 normally did it; the call below no-ops when it exists).
 
-# Seed if 01 did not run first in this AVD.
-if ! adb_e shell "test -f '/sdcard/Music/E2E Artist/First Album/01 - Alpha Tone.mp3'"; then
-    seed() {
-        local rel="$1" title="$2" artist="$3" album="$4" no="$5" freq="$6"
-        local tmp="/tmp/e2e-music-seed.mp3"
-        ffmpeg -v error -y -f lavfi -i "sine=frequency=${freq}:duration=30" \
-            -metadata title="$title" -metadata artist="$artist" \
-            -metadata album="$album" -metadata album_artist="$artist" \
-            -metadata track="$no" -id3v2_version 3 "$tmp"
-        adb_e shell "mkdir -p '/sdcard/Music/$(dirname "$rel")'" >/dev/null
-        adb_e push "$tmp" "/sdcard/Music/$rel" >/dev/null
-    }
-    seed "E2E Artist/First Album/01 - Alpha Tone.mp3" "Alpha Tone" "E2E Artist" "First Album" 1 440
-    seed "E2E Artist/First Album/02 - Beta Tone.mp3" "Beta Tone" "E2E Artist" "First Album" 2 550
-fi
+# The catalog is the server manifest: serve it, reach it from the
+# device, and put the server settings on the device (standalone-safe;
+# the silent import re-applies idempotently).
+. "$(dirname "${BASH_SOURCE[0]}")/server_lib.sh"
+music_seed_track "E2E Artist/First Album/01 - Alpha Tone.mp3" "Alpha Tone" "E2E Artist" "First Album" 1 440
+music_seed_track "E2E Artist/First Album/02 - Beta Tone.mp3" "Beta Tone" "E2E Artist" "First Album" 2 550
+music_fixture_write_manifest
+music_server_start
+music_device_reverse
+music_app_configure_server "$PKG"
+trap music_server_stop EXIT
 
 pause_nodes() { e2e_dump | grep -o 'content-desc="Pause"' | wc -l; }
 
 e2e_launch "$PKG/.MainActivity"
 e2e_wait_text "Playlists" 30
-e2e_grant_tree_via_picker "Tap to choose the music folder" "Music"
 e2e_tap_text "Albums"
 e2e_wait_text "First Album" 20
 e2e_tap_text "First Album"

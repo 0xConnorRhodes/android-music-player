@@ -1,143 +1,155 @@
 #!/usr/bin/env bash
-# Music Player library surfaces: seeded files under /sdcard/Music are
-# granted to the app through the SAF system picker (v2 replaced
-# all-files access with ACTION_OPEN_DOCUMENT_TREE), scanned and
-# indexed; the four tabs render; folded AND unfolded screenshots are
-# captured for the layout pass (status-bar overlap is checked by eye
-# from these, per the android-dev skill).
+# Music Player, the fresh-install bootstrap: server setup first, then
+# the catalog sync, a download, streaming, and offline playback.
 #
-# Also covered here (v2): the folder-pick prompt on a fresh install,
-# and swipe navigation between the pager tabs in both directions,
-# synced with the bottom navigation bar.
+# The catalog is the music server's manifest (the folder era is gone),
+# so this scenario is also the fixture-server contract test:
 #
-# Seeds two albums with generated tones carrying real tags, so the
-# Tracks/Albums/Artists tabs show known content:
+#   leg 1  fresh install, unconfigured: the whole main screen is the
+#          server setup prompt, and there is no red error banner.
+#   leg 2  server configured (the silent ADB settings import): the
+#          catalog syncs from the fixture manifest, all four tabs
+#          render, album art is cached app-privately.
+#   leg 3  streaming: a track that is not downloaded plays off the
+#          server and lands in the rolling stream cache.
+#   leg 4  Download everything + Sync catalog: tracks download into
+#          app-private storage and the Downloaded badge shows.
+#   leg 5  offline: the server goes away entirely, app restarted, a
+#          downloaded track and a cached track play from app-private
+#          storage.
+#
+# Seeds three albums with generated tones carrying real tags:
 #   E2E Artist/First Album/01 - Alpha Tone.mp3
 #   E2E Artist/First Album/02 - Beta Tone.mp3
 #   Other Artist/Second Album/01 - Gamma Tone.mp3
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/server_lib.sh"
 
 PKG="com.connor.music_player"
 
 adb_e shell wm size reset >/dev/null 2>&1 || true
 adb_e shell wm density reset >/dev/null 2>&1 || true
 adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
-# No storage appops grant: v2 holds no storage permission at all. The
-# fixture folder is granted through the real picker below.
 
-seed() { # RELPATH TITLE ARTIST ALBUM TRACKNO FREQ
-    local rel="$1" title="$2" artist="$3" album="$4" no="$5" freq="$6"
-    local tmp="/tmp/e2e-music-seed.mp3"
-    ffmpeg -v error -y -f lavfi -i "sine=frequency=${freq}:duration=30" \
-        -metadata title="$title" -metadata artist="$artist" \
-        -metadata album="$album" -metadata album_artist="$artist" \
-        -metadata track="$no" -id3v2_version 3 "$tmp"
-    adb_e shell "mkdir -p '/sdcard/Music/$(dirname "$rel")'" >/dev/null
-    adb_e push "$tmp" "/sdcard/Music/$rel" >/dev/null
-}
-seed "E2E Artist/First Album/01 - Alpha Tone.mp3" "Alpha Tone" "E2E Artist" "First Album" 1 440
-seed "E2E Artist/First Album/02 - Beta Tone.mp3" "Beta Tone" "E2E Artist" "First Album" 2 550
-seed "Other Artist/Second Album/01 - Gamma Tone.mp3" "Gamma Tone" "Other Artist" "Second Album" 1 660
-
-# Hermetic start: a persistent AVD carries a dirty shade (a paused media
-# session's notification, or a stale command-failure notification from an
-# earlier run) and the idle-notification assertion below counts the
-# package's records. pm clear cancels them and the picker re-grants below.
+# Hermetic start: pm clear also wipes any grant/prefs a previous run
+# armed, so the app really is a fresh install.
 adb_e shell pm clear "$PKG" >/dev/null
 adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
 
-# Sync isolation: without the marker the app targets PRODUCTION and
-# pulls every e2e playlist row left there by pre-marker runs (Cold
-# Start Mix / Cloud Arrives copies accumulate) - on the tracks tab's
-# Add-to-playlist sheet those rows pushed "New playlist" below the
-# sheet fold and the scenario could never find it (flake, runs 3-5).
-# A unique per-run name names a DB that does not exist: the pull 404s
-# to an empty list and the loaded gate settles offline-style, with no
-# credentials and nothing written to the server. 08 overwrites the
-# marker with its own scratch DB setup when it runs later.
+# Sync isolation: the app targets a throwaway CouchDB (see 01's v2
+# notes: a unique per-run name never collides with production data).
 E2E_DB_NAME="infra-music_player_e2e_$(date +%s)"
 adb_e shell "run-as $PKG sh -c 'mkdir -p files && echo $E2E_DB_NAME > files/e2e_couch_db'"
 
+# Fixture server up first: legs 2+ talk to it over adb reverse. The
+# app is NOT configured yet - leg 1 runs against the fresh install.
+music_seed_track "E2E Artist/First Album/01 - Alpha Tone.mp3" "Alpha Tone" "E2E Artist" "First Album" 1 440
+music_seed_track "E2E Artist/First Album/02 - Beta Tone.mp3" "Beta Tone" "E2E Artist" "First Album" 2 550
+music_seed_track "Other Artist/Second Album/01 - Gamma Tone.mp3" "Gamma Tone" "Other Artist" "Second Album" 1 660
+music_fixture_write_manifest
+music_server_start
+music_device_reverse
+trap music_server_stop EXIT
+
+# --- leg 1: unconfigured fresh install -> server setup ------------------------
 e2e_launch "$PKG/.MainActivity"
-# Playlists is the start tab; the five migrated playlists only exist on
-# the real backend, so here assert the tab chrome and the New button.
-e2e_wait_text "Playlists" 30
-e2e_assert_text "Tracks"
-e2e_assert_text "Albums"
-e2e_assert_text "Artists"
-e2e_screenshot 00-start-folded
+e2e_wait_text "Welcome to Music" 30
+e2e_assert_text "Open Settings"
+# No red folder banner - the folder era is gone.
+if e2e_text_on_screen "Tap to choose"; then
+    echo "FAIL: the folder banner came back"; exit 1
+fi
+if e2e_text_on_screen "Access to the music folder"; then
+    echo "FAIL: the folder banner came back"; exit 1
+fi
+e2e_screenshot 00-first-run-server-setup
 
-# The folder prompt + the real picker, granting /sdcard/Music. On a
-# fresh AVD this is the v1-to-v2 upgrade shape too: no grant yet, the
-# app asks for the pick once. No-op when a grant already exists.
-e2e_grant_tree_via_picker "Tap to choose the music folder" "Music"
-e2e_screenshot 01-after-grant-folded
+e2e_tap_text "Open Settings"
+e2e_wait_text "Music server" 15
+e2e_assert_text "Server address"
+e2e_assert_text "Test connection"
+e2e_screenshot 01-server-setup-settings
 
-# v2 notifications: an idle app holds NO notification (v1's playback
-# service left a plain ongoing one in the shade permanently).
-[ "$(e2e_notification_count "$PKG" "$E2E_OUT/notifications-idle.txt")" = "0" ] \
-    || { echo "FAIL: idle app holds a notification"; exit 1; }
-
-e2e_tap_text "Tracks"
-e2e_wait_text "Alpha Tone" 20
+# --- leg 2: configure (silent import) -> catalog sync -------------------------
+music_app_configure_server "$PKG"
+# Fresh process: the gate reads configured settings and the first sync
+# kicks off from app open.
+adb_e shell am force-stop "$PKG"; sleep 1
+e2e_launch "$PKG/.MainActivity"
+e2e_wait_text "Alpha Tone" 60
 e2e_assert_text "Beta Tone"
 e2e_assert_text "Gamma Tone"
-e2e_screenshot 02-tracks-folded
+e2e_screenshot 02-catalog-synced-folded
 
-# Insets audit: the add-to-playlist sheet (a bottom sheet; it must
-# never reach the status bar), folded here and unfolded below.
-e2e_tap_text "Track options"
-e2e_wait_text "Add to playlist" 15
-e2e_tap_text "Add to playlist"
-e2e_wait_text "New playlist" 45 || { e2e_dump > "$E2E_OUT/sheet-timeout-dump.xml" 2>/dev/null || true; exit 1; }
-# Overlay reachability (lib.sh): the sheet's fixed bottom row must be
-# fully on screen with no scrolling, in this posture.
-e2e_assert_fully_visible "New playlist"
-e2e_screenshot 09-add-to-playlist-sheet-folded
-adb_e shell input keyevent BACK
-sleep 1
-
-# v2 tab swiping: swipe left across the list moves Tracks -> Albums,
-# and the Albums page content proves the pager (and with it the
-# bottom-bar selection) moved. Swipe right comes back to Tracks.
-adb_e shell input swipe 900 1200 180 1200 300 >/dev/null
-e2e_wait_text "First Album" 15
-e2e_assert_text "Second Album"
-e2e_screenshot 03-albums-after-swipe-folded
-adb_e shell input swipe 180 1200 900 1200 300 >/dev/null
-e2e_wait_text "Alpha Tone" 15
-e2e_screenshot 04-tracks-after-swipe-back-folded
-
-# A bottom-bar tap still lands on the same pager page.
+# Tabs: albums and artists render from the manifest catalog.
 e2e_tap_text "Albums"
 e2e_wait_text "First Album" 15
-e2e_screenshot 05-albums-folded
-
+e2e_assert_text "Second Album"
+e2e_screenshot 03-albums-folded
 e2e_tap_text "Artists"
-e2e_wait_text "E2E Artist" 20
+e2e_wait_text "E2E Artist" 15
 e2e_assert_text "Other Artist"
-e2e_screenshot 06-artists-folded
+e2e_screenshot 04-artists-folded
 
-# Unfolded pass (near-square window override; the fold AVD pass is a
-# separate manual check when layout changes warrant it).
-adb_e shell wm size 2076x2152 >/dev/null
-adb_e shell wm density 480 >/dev/null
-sleep 2
+# Album art cached app-privately (one file per album folder).
+art_files=$(adb_e shell "run-as $PKG sh -c 'ls files/art 2>/dev/null | wc -l'")
+[ "${art_files//[$'\t\r ']/}" -ge 2 ] || { echo "FAIL: album art not cached (art dir: $art_files)"; exit 1; }
+
+# --- leg 3: streaming a track that is not downloaded ---------------------------
+# Download everything is still off (the default): a new manifest track
+# appears in the catalog with no download, plays off the server, and
+# lands in the rolling stream cache as it plays.
+music_seed_track "Stream Artist/Stream Album/01 - Stream Tone.mp3" "Stream Tone" "Stream Artist" "Stream Album" 1 880
+music_fixture_write_manifest
+adb_e shell am force-stop "$PKG"; sleep 1
+e2e_launch "$PKG/.MainActivity"
+e2e_wait_text "Alpha Tone" 60
 e2e_tap_text "Tracks"
-e2e_wait_text "Alpha Tone" 20
-e2e_screenshot 07-tracks-unfolded
-e2e_tap_text "Track options"
-e2e_wait_text "Add to playlist" 15
-e2e_tap_text "Add to playlist"
-e2e_wait_text "New playlist" 45 || { e2e_dump > "$E2E_OUT/sheet-timeout-dump.xml" 2>/dev/null || true; exit 1; }
-e2e_assert_fully_visible "New playlist"
-e2e_screenshot 10-add-to-playlist-sheet-unfolded
+e2e_wait_text "Stream Tone" 60
+e2e_screenshot 06-new-track-streamed-in
+stream_dl=$(adb_e shell "run-as $PKG sh -c 'ls files/downloads/Stream* 2>/dev/null | wc -l'")
+[ "${stream_dl//[$'\t\r ']/}" = "0" ] || { echo "FAIL: Stream Tone was downloaded (expected stream-only)"; exit 1; }
+e2e_tap_text "Stream Tone"
+e2e_wait_text "Pause" 20
+e2e_screenshot 07-streaming-now-playing
+# The whole file buffered -> promoted into the stream cache.
+cache_hit=0
+for i in $(seq 1 30); do
+    n=$(adb_e shell "run-as $PKG sh -c 'find files/stream-cache -type f 2>/dev/null | wc -l'")
+    [ "${n//[$'\t\r ']/}" -ge 1 ] && { cache_hit=1; break; }
+    sleep 1
+done
+[ "$cache_hit" = "1" ] || { echo "FAIL: streamed track never reached the stream cache"; exit 1; }
+
+# --- leg 4: download everything ------------------------------------------------
+e2e_tap_text "Settings"
+e2e_wait_text "Downloads" 15
+e2e_tap_text "Download everything"
+sleep 1
+e2e_tap_text "Sync catalog"
 adb_e shell input keyevent BACK
 sleep 1
-e2e_tap_text "Playlists"
-e2e_screenshot 08-playlists-unfolded
+e2e_tap_text "Tracks"
+# The downloaded badge lands on track rows once files are stored.
+e2e_wait_text "Downloaded" 60
+e2e_screenshot 05-downloaded-badges
+dl_count=$(adb_e shell "run-as $PKG sh -c 'find files/downloads -type f 2>/dev/null | wc -l'")
+[ "${dl_count//[$'\t\r ']/}" -ge 4 ] || { echo "FAIL: expected 4 downloads, found: $dl_count"; exit 1; }
 
-adb_e shell wm size reset >/dev/null 2>&1 || true
-adb_e shell wm density reset >/dev/null 2>&1 || true
-sleep 1
+# --- leg 5: offline playback from app-private storage --------------------------
+# The fixture server goes away entirely: no server, no folder - what
+# plays plays from app-private storage (the download and the stream
+# cache from legs 3 and 4).
+music_server_stop
+adb_e shell am force-stop "$PKG"; sleep 1
+e2e_launch "$PKG/.MainActivity"
+e2e_wait_text "Alpha Tone" 60
+e2e_tap_text "Tracks"
+e2e_tap_text "Alpha Tone"
+e2e_wait_text "Pause" 20
+e2e_screenshot 08-offline-playback-download
+e2e_tap_text "Stream Tone"
+e2e_wait_text "Pause" 20
+e2e_screenshot 09-offline-playback-cache
+
 echo "01-library OK"

@@ -38,31 +38,21 @@ adb_e shell wm size reset >/dev/null 2>&1 || true
 adb_e shell wm density reset >/dev/null 2>&1 || true
 adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
 
-seed() { # rel title artist album no freq
-    local rel="$1" title="$2" artist="$3" album="$4" no="$5" freq="$6"
-    if adb_e shell "test -f '/sdcard/Music/$rel'"; then return 0; fi
-    local tmp="/tmp/e2e-music-seed-$no.mp3"
-    ffmpeg -v error -y -f lavfi -i "sine=frequency=${freq}:duration=30" \
-        -metadata title="$title" -metadata artist="$artist" \
-        -metadata album="$album" -metadata album_artist="$artist" \
-        -metadata track="$no" -id3v2_version 3 "$tmp"
-    adb_e shell "mkdir -p '/sdcard/Music/$(dirname "$rel")'" >/dev/null
-    adb_e push "$tmp" "/sdcard/Music/$rel" >/dev/null
-}
-seed "E2E Artist/First Album/01 - Alpha Tone.mp3" "Alpha Tone" "E2E Artist" "First Album" 1 440
-seed "E2E Artist/First Album/02 - Beta Tone.mp3" "Beta Tone" "E2E Artist" "First Album" 2 550
-
-# --- make the command leg self-sufficient -----------------------------------
-# The cold command below needs the library index on disk (a cold process
-# loads it at construction - LibraryStore.loadIndex). A pooled AVD boots
-# pristine (no folder grant, empty index), so grant the folder and let
-# one scan persist the index BEFORE the cold leg; otherwise this only
-# passes in-suite behind 01-library's grant (same dependency 03-search
-# documents).
+# Seed the two-track album through the fixture server, then let one
+# sync persist the index BEFORE the cold leg (the same self-
+# sufficiency the folder grant used to provide: a cold process loads
+# the index at construction).
+. "$(dirname "${BASH_SOURCE[0]}")/server_lib.sh"
+music_seed_track "E2E Artist/First Album/01 - Alpha Tone.mp3" "Alpha Tone" "E2E Artist" "First Album" 1 440
+music_seed_track "E2E Artist/First Album/02 - Beta Tone.mp3" "Beta Tone" "E2E Artist" "First Album" 2 550
+music_fixture_write_manifest
+music_server_start
+music_device_reverse
+music_app_configure_server "$PKG"
+trap music_server_stop EXIT
 e2e_launch "$PKG/.MainActivity"
 e2e_wait_text "Playlists" 30
-e2e_grant_tree_via_picker "Tap to choose the music folder" "Music"
-# the scan persists the library index; confirm via the Tracks tab (the
+# the sync persists the library index; confirm via the Tracks tab (the
 # default Playlists tab never lists track titles)
 e2e_tap_text "Tracks"
 e2e_wait_text "Alpha Tone" 60
@@ -104,7 +94,7 @@ session_state() { # prints the PlaybackState of the music_player session
 # --- the UI reflects it ------------------------------------------------------
 e2e_launch "$PKG/.MainActivity"
 e2e_wait_text "Playlists" 30
-# folder grant happened before the cold leg (self-sufficiency above)
+# server settings were configured before the cold leg (self-sufficiency above)
 e2e_wait_text "Pause" 30   # mini player toggle = playing
 e2e_assert_text "Alpha Tone"
 e2e_screenshot 01-cold-intent-playing

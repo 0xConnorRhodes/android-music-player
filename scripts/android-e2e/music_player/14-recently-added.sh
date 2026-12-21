@@ -46,27 +46,10 @@ COUCH_PASS_FILE="${MUSIC_E2E_COUCH_PASS_FILE:-/tmp/music-e2e-couch-pass}"
 adb_e shell wm size reset >/dev/null 2>&1 || true
 adb_e shell wm density reset >/dev/null 2>&1 || true
 
-# Under host load the emulator can report booted before external
-# storage is writable; seeding then fails with Permission denied on
-# /sdcard/Music. Wait until /sdcard answers before the first seed.
-for i in $(seq 1 30); do
-    adb_e shell "mkdir -p /sdcard/Music" >/dev/null 2>&1 && break
-    sleep 2
-done
-adb_e shell "mkdir -p /sdcard/Music" >/dev/null
-
-seed() { # RELPATH TITLE FREQ
-    local tmp="/tmp/e2e-music-recent-$3.mp3"
-    ffmpeg -v error -y -f lavfi -i "sine=frequency=$3:duration=30" \
-        -metadata title="$2" -metadata artist="Recent Artist" \
-        -metadata album="Recent Album" -metadata album_artist="Recent Artist" \
-        -id3v2_version 3 "$tmp"
-    adb_e shell "mkdir -p '/sdcard/Music/$(dirname "$1")'" >/dev/null
-    adb_e push "$tmp" "/sdcard/Music/$1" >/dev/null
-    sleep 2
-}
-# Order matters: increasing mtimes, so the mtime seed orders them
-# Zeta (newest), Epsilon, Delta on the first scan.
+seed() { music_seed_track "$1" "$2" "Recent Artist" "Recent Album" 1 "$3"; }
+. "$(dirname "${BASH_SOURCE[0]}")/server_lib.sh"
+# Order matters: increasing file mtimes, so the first-run mtime seed
+# orders them Zeta (newest), Epsilon, Delta on the first sync.
 seed "Recent Artist/Recent Album/01 - Delta Tone.mp3" "Delta Tone" 440
 seed "Recent Artist/Recent Album/02 - Epsilon Tone.mp3" "Epsilon Tone" 550
 seed "Recent Artist/Recent Album/03 - Zeta Tone.mp3" "Zeta Tone" 660
@@ -80,6 +63,11 @@ code=$(curl -s -o /dev/null -w '%{http_code}' -u "connor:$(cat "$COUCH_PASS_FILE
 adb_e shell pm clear "$PKG" >/dev/null
 adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
 adb_e shell "run-as $PKG sh -c 'mkdir -p files && echo infra-music_player_e2e > files/e2e_couch_db'"
+music_fixture_write_manifest
+music_server_start
+music_device_reverse
+music_app_configure_server "$PKG"
+trap music_server_stop EXIT
 
 assert_order() { # TEXT... in top-to-bottom dump order
     e2e_dump > "$E2E_OUT/order-dump.xml"
@@ -163,7 +151,6 @@ e2e_launch "$PKG/.MainActivity"
 dismiss_anr
 e2e_wait_text "Playlists" 30
 dismiss_anr
-e2e_grant_tree_via_picker "Tap to choose the music folder" "Music"
 e2e_wait_text "Recently Added" 40
 e2e_screenshot 01-recently-added-folded
 e2e_assert_status_bar_legible "$E2E_OUT/01-recently-added-folded.png"
@@ -273,8 +260,9 @@ sleep 2
 adb_e shell wm size 2076x2152 >/dev/null; adb_e shell wm density 480 >/dev/null; sleep 2
 adb_e shell wm size reset >/dev/null 2>&1 || true; adb_e shell wm density reset >/dev/null 2>&1 || true; sleep 2
 
-# --- leg 4: a new file lands at the top after a rescan -----------------------
+# --- leg 4: a new manifest track lands at the top after a sync -------------
 seed "Recent Artist/Recent Album/04 - Eta Tone.mp3" "Eta Tone" 770
+music_fixture_write_manifest
 adb_e shell am force-stop "$PKG"; sleep 1
 adb_e shell am start -n "$PKG/.MainActivity" >/dev/null
 dismiss_anr

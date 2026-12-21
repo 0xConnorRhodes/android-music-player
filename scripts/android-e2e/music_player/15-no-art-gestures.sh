@@ -38,21 +38,17 @@ adb_e shell wm size reset >/dev/null 2>&1 || true
 adb_e shell wm density reset >/dev/null 2>&1 || true
 adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
 
-# Seed the no-art album: one tone with text metadata only - no
-# cover.jpg in the folder and no embedded picture, so the scanner
-# finds no artwork for it. Guarded like 11/12 so a kept emulator is
-# not re-seeded; a stray cover in the folder is removed so the
-# fixture stays a no-art fixture.
-if ! adb_e shell "test -f '/sdcard/Music/E2E Artist/No Art Album/01 - Gamma Tone.mp3'"; then
-    tmp="/tmp/e2e-music-seed.mp3"
-    ffmpeg -v error -y -f lavfi -i "sine=frequency=660:duration=30" \
-        -metadata title="Gamma Tone" -metadata artist="E2E Artist" \
-        -metadata album="No Art Album" -metadata album_artist="E2E Artist" \
-        -metadata track=1 -id3v2_version 3 "$tmp"
-    adb_e shell "mkdir -p '/sdcard/Music/E2E Artist/No Art Album'" >/dev/null
-    adb_e push "$tmp" "/sdcard/Music/E2E Artist/No Art Album/01 - Gamma Tone.mp3" >/dev/null
-fi
-adb_e shell "rm -f '/sdcard/Music/E2E Artist/No Art Album/cover.jpg'" >/dev/null 2>&1 || true
+# Seed the no-art album through the fixture server: one tone whose
+# folder the art endpoint answers 404 for (no cover file, no embedded
+# art), so the catalog entry has no artwork and the player page shows
+# the placeholder.
+. "$(dirname "${BASH_SOURCE[0]}")/server_lib.sh"
+music_seed_track "E2E Artist/No Art Album/01 - Gamma Tone.mp3" "Gamma Tone" "E2E Artist" "No Art Album" 1 660 NOART
+music_fixture_write_manifest
+music_server_start
+music_device_reverse
+music_app_configure_server "$PKG"
+trap music_server_stop EXIT
 
 # --- build + push the gesture injector (movie_player's MT.java) ------
 build_mt() {
@@ -238,7 +234,6 @@ unfold_device(){ adb_e emu unfold >/dev/null 2>&1 || true; sleep 4; }
 e2e_launch "$PKG/.MainActivity"
 e2e_wait_text "Playlists" 30
 wait_dumpable 45
-e2e_grant_tree_via_picker "Tap to choose the music folder" "Music"
 e2e_tap_text "Albums"
 e2e_wait_text "No Art Album" 20
 e2e_tap_text "No Art Album"

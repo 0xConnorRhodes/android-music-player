@@ -20,11 +20,26 @@
 # (music_player convention); on the pooled fold AVD the boot posture is
 # the unfolded inner display and `adb emu fold` moves to the cover.
 # Every leg runs the full behavior sequence and screenshots each state.
+. "$(dirname "${BASH_SOURCE[0]}")/server_lib.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 
 PKG="com.connor.music_player"
 
 note() { echo "scenario(player-changes): $*" >&2; }
+
+music_seed_track "E2E Artist/First Album/01 - Alpha Tone.mp3" "Alpha Tone" "E2E Artist" "First Album" 1 440
+music_seed_track "E2E Artist/First Album/02 - Beta Tone.mp3" "Beta Tone" "E2E Artist" "First Album" 2 550
+# REPLAYGAIN_TRACK_GAIN=-6.0 dB -> SMART mode + repeat-one context
+# yields -6.0 dB effective; before v7 the player page showed
+# "ReplayGain -6.0 dB" for this track (TagReader's TXXX path is
+# unit-pinned in TagReaderTest). The manifest row carries the same
+# value, so the catalog knows it before any file is stored.
+music_seed_track "E2E Artist/First Album/03 - RG Tone.mp3" "RG Tone" "E2E Artist" "First Album" 3 770 "" "-6.0"
+music_fixture_write_manifest
+music_server_start
+music_device_reverse
+music_app_configure_server "$PKG"
+trap music_server_stop EXIT
 
 adb_e shell wm size reset >/dev/null 2>&1 || true
 adb_e shell wm density reset >/dev/null 2>&1 || true
@@ -44,37 +59,9 @@ adb_e shell am force-stop "$PKG" >/dev/null 2>&1 || true
 adb_e shell "run-as $PKG sh -c 'mkdir -p files && echo $E2E_DB_NAME > files/e2e_couch_db'"
 
 # Seeds: the two First Album tones (same as 02/04), a third tone with a
-# real ReplayGain track gain (the readout-removal probe), and a folder
-# cover so the album art pane has a real image to long-press.
-if ! adb_e shell "test -f '/sdcard/Music/E2E Artist/First Album/03 - RG Tone.mp3'" || \
-   ! adb_e shell "test -f '/sdcard/Music/E2E Artist/First Album/cover.jpg'"; then
-    seed() {
-        local rel="$1" title="$2" no="$3" freq="$4"
-        local tmp="/tmp/e2e-music-seed.mp3"
-        ffmpeg -v error -y -f lavfi -i "sine=frequency=${freq}:duration=30" \
-            -metadata title="$title" -metadata artist="E2E Artist" \
-            -metadata album="First Album" -metadata album_artist="E2E Artist" \
-            -metadata track="$no" -id3v2_version 3 "$tmp"
-        adb_e shell "mkdir -p '/sdcard/Music/$(dirname "$rel")'" >/dev/null
-        adb_e push "$tmp" "/sdcard/Music/$rel" >/dev/null
-    }
-    seed "E2E Artist/First Album/01 - Alpha Tone.mp3" "Alpha Tone" 1 440
-    seed "E2E Artist/First Album/02 - Beta Tone.mp3" "Beta Tone" 2 550
-    # REPLAYGAIN_TRACK_GAIN=-6.0 dB -> SMART mode + repeat-one context
-    # yields -6.0 dB effective; before v7 the player page showed
-    # "ReplayGain -6.0 dB" for this track (TagReader's TXXX path is
-    # unit-pinned in TagReaderTest).
-    tmp="/tmp/e2e-music-seed.mp3"
-    ffmpeg -v error -y -f lavfi -i "sine=frequency=770:duration=30" \
-        -metadata title="RG Tone" -metadata artist="E2E Artist" \
-        -metadata album="First Album" -metadata album_artist="E2E Artist" \
-        -metadata track=3 -metadata REPLAYGAIN_TRACK_GAIN="-6.0 dB" \
-        -id3v2_version 3 "$tmp"
-    adb_e shell "mkdir -p '/sdcard/Music/E2E Artist/First Album'" >/dev/null
-    adb_e push "$tmp" "/sdcard/Music/E2E Artist/First Album/03 - RG Tone.mp3" >/dev/null
-    ffmpeg -v error -y -f lavfi -i testsrc2=size=512x512 -frames:v 1 /tmp/e2e-cover.jpg
-    adb_e push /tmp/e2e-cover.jpg "/sdcard/Music/E2E Artist/First Album/cover.jpg" >/dev/null
-fi
+# real ReplayGain track gain (the readout-removal probe; the manifest
+# row carries the same value), served by the fixture server with the
+# album cover as art.
 
 AVD_NAME=$(adb_e emu avd name 2>/dev/null | head -1 | tr -d '\r')
 IS_FOLD=false
@@ -148,9 +135,7 @@ leg() { # TAG HWC
     # unwound to the library root so every leg starts deterministically.
     go_library
     e2e_wait_text "Playlists" 10
-    e2e_grant_tree_via_picker "Tap to choose the music folder" "Music"
-    # Wait, then tap: right after the standalone-picker grant the tree
-    # can stay busy (DocumentsUI teardown + rescan publish) and dumps
+    # Wait, then tap: right after launch under load, dumps
     # fail for several seconds (seen standalone on the pooled phone AVD).
     e2e_wait_text "Albums" 20
     e2e_tap_text "Albums"

@@ -37,22 +37,8 @@ adb_e shell wm density reset >/dev/null 2>&1 || true
 
 # Under host load the emulator can report booted before external
 # storage is writable; wait until /sdcard answers before seeding.
-for i in $(seq 1 30); do
-    adb_e shell "mkdir -p /sdcard/Music" >/dev/null 2>&1 && break
-    sleep 2
-done
-adb_e shell "mkdir -p /sdcard/Music" >/dev/null
-
-seed() { # RELPATH TITLE FREQ
-    local tmp="/tmp/e2e-music-delete.mp3"
-    ffmpeg -v error -y -f lavfi -i "sine=frequency=$3:duration=30" \
-        -metadata title="$2" -metadata artist="Delete Artist" \
-        -metadata album="Delete Album" -metadata album_artist="Delete Artist" \
-        -id3v2_version 3 "$tmp"
-    adb_e shell "mkdir -p '/sdcard/Music/$(dirname "$1")'" >/dev/null
-    adb_e push "$tmp" "/sdcard/Music/$1" >/dev/null
-    sleep 2
-}
+seed() { music_seed_track "$1" "$2" "Delete Artist" "Delete Album" 1 "$3"; }
+. "$(dirname "${BASH_SOURCE[0]}")/server_lib.sh"
 seed "Delete Artist/Delete Album/01 - Delete Tone.mp3" "Delete Tone" 440
 seed "Delete Artist/Delete Album/02 - Keeper Tone.mp3" "Keeper Tone" 550
 
@@ -65,6 +51,11 @@ code=$(curl -s -o /dev/null -w '%{http_code}' -u "connor:$(cat "$COUCH_PASS_FILE
 adb_e shell pm clear "$PKG" >/dev/null
 adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
 adb_e shell "run-as $PKG sh -c 'mkdir -p files && echo infra-music_player_e2e > files/e2e_couch_db'"
+music_fixture_write_manifest
+music_server_start
+music_device_reverse
+music_app_configure_server "$PKG"
+trap music_server_stop EXIT
 
 # Under concurrent host load the Pixel Launcher ANR dialog can appear
 # over the freshly launched app; tap Wait and carry on (the 14
@@ -102,7 +93,6 @@ e2e_launch "$PKG/.MainActivity"
 dismiss_anr
 e2e_wait_text "Playlists" 30
 dismiss_anr
-e2e_grant_tree_via_picker "Tap to choose the music folder" "Music"
 e2e_wait_text "Recently Added" 40
 e2e_tap_text "Tracks"
 e2e_wait_text "Delete Tone" 30

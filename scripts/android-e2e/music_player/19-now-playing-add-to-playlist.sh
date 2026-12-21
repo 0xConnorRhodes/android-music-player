@@ -31,19 +31,16 @@ E2E_DB_NAME="infra-music_player_e2e_$(date +%s)"
 adb_e shell am force-stop "$PKG" >/dev/null 2>&1 || true
 adb_e shell "run-as $PKG sh -c 'mkdir -p files && echo $E2E_DB_NAME > files/e2e_couch_db'"
 
-if ! adb_e shell "test -f '/sdcard/Music/E2E Artist/First Album/01 - Alpha Tone.mp3'"; then
-    tmp="/tmp/e2e-music-seed.mp3"
-    ffmpeg -v error -y -f lavfi -i "sine=frequency=440:duration=30" \
-        -metadata title="Alpha Tone" -metadata artist="E2E Artist" \
-        -metadata album="First Album" -metadata album_artist="E2E Artist" \
-        -metadata track=1 -id3v2_version 3 "$tmp"
-    adb_e shell "mkdir -p '/sdcard/Music/E2E Artist/First Album'" >/dev/null
-    adb_e push "$tmp" "/sdcard/Music/E2E Artist/First Album/01 - Alpha Tone.mp3" >/dev/null
-fi
+. "$(dirname "${BASH_SOURCE[0]}")/server_lib.sh"
+music_seed_track "E2E Artist/First Album/01 - Alpha Tone.mp3" "Alpha Tone" "E2E Artist" "First Album" 1 440
+music_fixture_write_manifest
+music_server_start
+music_device_reverse
+music_app_configure_server "$PKG"
+trap music_server_stop EXIT
 
 e2e_launch "$PKG/.MainActivity"
 e2e_wait_text "Playlists" 30
-e2e_grant_tree_via_picker "Tap to choose the music folder" "Music"
 e2e_wait_text "Recently Added" 40
 e2e_tap_text "Tracks"
 e2e_wait_text "Alpha Tone" 30

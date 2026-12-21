@@ -40,39 +40,21 @@ E2E_DB_NAME="infra-music_player_e2e_$(date +%s)"
 adb_e shell am force-stop "$PKG" >/dev/null 2>&1 || true
 adb_e shell "run-as $PKG sh -c 'mkdir -p files && echo $E2E_DB_NAME > files/e2e_couch_db'"
 
-# Seeds: pooled AVDs boot a pristine /sdcard every run, so the scenario
-# seeds everything it needs. First Album (Alpha/Beta + cover, the 09
-# fixtures) is what the player plays while the links are exercised; the
-# K/DA fixture is the fuzzy-search target - the PUNCTUATED names are
-# the point, the matcher must strip them from both query and catalog
-# ("kda" finds K/DA). Folder names stay slash-free; only TAGS carry
-# "K/DA".
-seed_tone() { # REL TITLE NO FREQ [EXTRA_META]
-    local rel="$1" title="$2" no="$3" freq="$4"
-    local tmp="/tmp/e2e-music-seed.mp3"
-    ffmpeg -v error -y -f lavfi -i "sine=frequency=${freq}:duration=30" \
-        -metadata title="$title" -metadata artist="E2E Artist" \
-        -metadata album="First Album" -metadata album_artist="E2E Artist" \
-        -metadata track="$no" -id3v2_version 3 "$tmp"
-    adb_e shell "mkdir -p '/sdcard/Music/$(dirname "$rel")'" >/dev/null
-    adb_e push "$tmp" "/sdcard/Music/$rel" >/dev/null
-}
-if ! adb_e shell "test -f '/sdcard/Music/E2E Artist/First Album/02 - Beta Tone.mp3'"; then
-    seed_tone "E2E Artist/First Album/01 - Alpha Tone.mp3" "Alpha Tone" 1 440
-    seed_tone "E2E Artist/First Album/02 - Beta Tone.mp3" "Beta Tone" 2 550
-    ffmpeg -v error -y -f lavfi -i testsrc2=size=512x512 -frames:v 1 /tmp/e2e-cover.jpg
-    adb_e shell "mkdir -p '/sdcard/Music/E2E Artist/First Album'" >/dev/null
-    adb_e push /tmp/e2e-cover.jpg "/sdcard/Music/E2E Artist/First Album/cover.jpg" >/dev/null
-fi
-if ! adb_e shell "test -f '/sdcard/Music/KDA/ALL OUT/01 - Pop Stars.mp3'"; then
-    tmp="/tmp/e2e-music-kda.mp3"
-    ffmpeg -v error -y -f lavfi -i "sine=frequency=660:duration=30" \
-        -metadata title="Pop Stars" -metadata artist="K/DA" \
-        -metadata album="ALL OUT" -metadata album_artist="K/DA" \
-        -metadata track=1 -id3v2_version 3 "$tmp"
-    adb_e shell "mkdir -p '/sdcard/Music/KDA/ALL OUT'" >/dev/null
-    adb_e push "$tmp" "/sdcard/Music/KDA/ALL OUT/01 - Pop Stars.mp3" >/dev/null
-fi
+# Seeds: the fixture server serves everything the scenario needs. First
+# Album (Alpha/Beta) is what the player plays while the links are
+# exercised; the K/DA fixture is the fuzzy-search target - the
+# PUNCTUATED names are the point, the matcher must strip them from both
+# query and catalog ("kda" finds K/DA). Folder names stay slash-free;
+# only TAGS carry "K/DA".
+. "$(dirname "${BASH_SOURCE[0]}")/server_lib.sh"
+music_seed_track "E2E Artist/First Album/01 - Alpha Tone.mp3" "Alpha Tone" "E2E Artist" "First Album" 1 440
+music_seed_track "E2E Artist/First Album/02 - Beta Tone.mp3" "Beta Tone" "E2E Artist" "First Album" 2 550
+music_seed_track "KDA/ALL OUT/01 - Pop Stars.mp3" "Pop Stars" "K/DA" "ALL OUT" 1 660
+music_fixture_write_manifest
+music_server_start
+music_device_reverse
+music_app_configure_server "$PKG"
+trap music_server_stop EXIT
 
 AVD_NAME=$(adb_e emu avd name 2>/dev/null | head -1 | tr -d '\r')
 IS_FOLD=false
@@ -145,13 +127,12 @@ leg() { # TAG HWC
     wait_dumpable 45
     go_library
     e2e_wait_text "Playlists" 10
-    e2e_grant_tree_via_picker "Tap to choose the music folder" "Music"
 
     # Play Alpha Tone from its album detail (real nav), then open the
     # full player via the mini bar (09-player-changes flow).
-    # Wait, then tap: right after the standalone-picker grant the tree
-    # can stay busy (DocumentsUI teardown + rescan publish) and dumps
-    # fail for several seconds (seen standalone on the pooled phone AVD).
+    # Wait, then tap: right after launch under load the tree
+    # can stay busy and dumps fail for several seconds (seen standalone
+    # on the pooled phone AVD).
     e2e_wait_text "Albums" 20
     e2e_tap_text "Albums"
     e2e_wait_text "ALL OUT" 30     # K/DA seed indexed -> catalog fully loaded

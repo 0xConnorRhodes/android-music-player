@@ -47,27 +47,10 @@ adb_e shell wm density reset >/dev/null 2>&1 || true
 adb_e shell svc wifi enable >/dev/null 2>&1 || true
 adb_e shell svc data enable >/dev/null 2>&1 || true
 
-# Under host load the emulator can report booted before external
-# storage is writable (Permission denied on /sdcard/Music). Wait
-# until /sdcard answers before seeding, same as 14.
-for i in $(seq 1 30); do
-    adb_e shell "mkdir -p /sdcard/Music" >/dev/null 2>&1 && break
-    sleep 2
-done
-
-seed() { # RELPATH TITLE ARTIST ALBUM TRACKNO FREQ
-    if adb_e shell "test -f '/sdcard/Music/$1'"; then return 0; fi
-    local tmp="/tmp/e2e-music-coldstart-$5.mp3"
-    ffmpeg -v error -y -f lavfi -i "sine=frequency=${6}:duration=30" \
-        -metadata title="$2" -metadata artist="$3" \
-        -metadata album="$4" -metadata album_artist="$3" \
-        -metadata track="$5" -id3v2_version 3 "$tmp"
-    adb_e shell "mkdir -p '/sdcard/Music/$(dirname "$1")'" >/dev/null
-    adb_e push "$tmp" "/sdcard/Music/$1" >/dev/null
-}
-seed "E2E Artist/First Album/01 - Alpha Tone.mp3" "Alpha Tone" "E2E Artist" "First Album" 1 440
-seed "E2E Artist/First Album/02 - Beta Tone.mp3" "Beta Tone" "E2E Artist" "First Album" 2 550
-seed "Other Artist/Second Album/01 - Gamma Tone.mp3" "Gamma Tone" "Other Artist" "Second Album" 1 660
+. "$(dirname "${BASH_SOURCE[0]}")/server_lib.sh"
+music_seed_track "E2E Artist/First Album/01 - Alpha Tone.mp3" "Alpha Tone" "E2E Artist" "First Album" 1 440
+music_seed_track "E2E Artist/First Album/02 - Beta Tone.mp3" "Beta Tone" "E2E Artist" "First Album" 2 550
+music_seed_track "Other Artist/Second Album/01 - Gamma Tone.mp3" "Gamma Tone" "Other Artist" "Second Album" 1 660
 
 # --- scratch database + sync-override marker, BEFORE the first launch ------
 # Recreate empty: a prior failed run's pushed playlists would otherwise
@@ -77,11 +60,16 @@ delcode=$(curl -s -o /dev/null -w '%{http_code}' -u "connor:$(cat "$COUCH_PASS_F
 code=$(curl -s -o /dev/null -w '%{http_code}' -u "connor:$(cat "$COUCH_PASS_FILE")" -X PUT "$COUCH")
 [ "$code" = "201" ] || [ "$code" = "412" ] || { echo "scenario: cannot create scratch DB ($code)"; exit 1; }
 
-# Hermetic start: pm clear wipes app data AND the SAF grant AND the
-# marker, so the grant and the marker both happen below, in order.
+# Hermetic start: pm clear wipes app data AND the marker, so the
+# fixture server wiring and the marker both happen below, in order.
 adb_e shell pm clear "$PKG" >/dev/null
 adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
 adb_e shell "run-as $PKG sh -c 'mkdir -p files && echo infra-music_player_e2e > files/e2e_couch_db'"
+music_fixture_write_manifest
+music_server_start
+music_device_reverse
+music_app_configure_server "$PKG"
+trap music_server_stop EXIT
 
 # --- leg 1: first run - empty state only after the first load --------------
 e2e_launch "$PKG/.MainActivity"
@@ -101,13 +89,12 @@ wait_playlists() {
     return 1
 }
 wait_playlists
-e2e_grant_tree_via_picker "Tap to choose the music folder" "Music"
 # The first sync attempt (empty scratch DB) settles the loaded gate.
-# Since Recently Added shipped, a granted folder's first rescan
-# creates that dynamic playlist, so the settled first-run state is
-# "Recently Added" on the tab, not the empty note: its appearing
-# proves the gate opened, the scan ran, and the app is talking to
-# the scratch database.
+# Since Recently Added shipped, the first catalog sync creates that
+# dynamic playlist, so the settled first-run state is "Recently
+# Added" on the tab, not the empty note: its appearing proves the
+# gate opened, the manifest applied, and the app is talking to the
+# scratch database.
 e2e_wait_text "Recently Added" 40
 e2e_screenshot 00-first-run-loaded-empty
 

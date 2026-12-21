@@ -45,13 +45,15 @@ adb_e shell pm grant "$LAUNCHER_PKG" android.permission.POST_NOTIFICATIONS >/dev
 adb_e shell appops set "$LAUNCHER_PKG" SYSTEM_ALERT_WINDOW allow >/dev/null
 
 # ---------------------------------------------------------------- seed a track
-if ! adb_e shell "test -f '/sdcard/Music/E2E Artist/First Album/01 - Alpha Tone.mp3'"; then
-    ffmpeg -v error -y -f lavfi -i "sine=frequency=440:duration=30" \
-        -metadata title="Alpha Tone" -metadata artist="E2E Artist" \
-        -metadata album="First Album" -id3v2_version 3 /tmp/e2e-delivery-seed.mp3
-    adb_e shell "mkdir -p '/sdcard/Music/E2E Artist/First Album'" >/dev/null
-    adb_e push /tmp/e2e-delivery-seed.mp3 "/sdcard/Music/E2E Artist/First Album/01 - Alpha Tone.mp3" >/dev/null
-fi
+# The catalog is the fixture server's manifest; the play_track command
+# resolves against it like any other library source.
+. "$(dirname "${BASH_SOURCE[0]}")/server_lib.sh"
+music_seed_track "E2E Artist/First Album/01 - Alpha Tone.mp3" "Alpha Tone" "E2E Artist" "First Album" 1 440
+music_fixture_write_manifest
+music_server_start
+music_device_reverse
+music_app_configure_server "$PKG"
+trap music_server_stop EXIT
 
 # ---------------------------------------------------------------- deliver through the launcher
 adb_e shell am force-stop "$PKG" >/dev/null

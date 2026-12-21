@@ -37,32 +37,17 @@ adb_e shell wm size reset >/dev/null 2>&1 || true
 adb_e shell wm density reset >/dev/null 2>&1 || true
 adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
 
-# Seed the two-track album (same fixtures as 02/04). Pooled AVD boots are
-# pristine, so this always seeds there; the guard keeps standalone runs
-# against a kept emulator from re-seeding.
-if ! adb_e shell "test -f '/sdcard/Music/E2E Artist/First Album/01 - Alpha Tone.mp3'"; then
-    seed() {
-        local rel="$1" title="$2" artist="$3" album="$4" no="$5" freq="$6"
-        local tmp="/tmp/e2e-music-seed.mp3"
-        ffmpeg -v error -y -f lavfi -i "sine=frequency=${freq}:duration=30" \
-            -metadata title="$title" -metadata artist="$artist" \
-            -metadata album="$album" -metadata album_artist="$artist" \
-            -metadata track="$no" -id3v2_version 3 "$tmp"
-        adb_e shell "mkdir -p '/sdcard/Music/$(dirname "$rel")'" >/dev/null
-        adb_e push "$tmp" "/sdcard/Music/$rel" >/dev/null
-    }
-    seed "E2E Artist/First Album/01 - Alpha Tone.mp3" "Alpha Tone" "E2E Artist" "First Album" 1 440
-    seed "E2E Artist/First Album/02 - Beta Tone.mp3" "Beta Tone" "E2E Artist" "First Album" 2 550
-fi
+. "$(dirname "${BASH_SOURCE[0]}")/server_lib.sh"
+music_seed_track "E2E Artist/First Album/01 - Alpha Tone.mp3" "Alpha Tone" "E2E Artist" "First Album" 1 440
+music_seed_track "E2E Artist/First Album/02 - Beta Tone.mp3" "Beta Tone" "E2E Artist" "First Album" 2 550
+music_fixture_write_manifest
+music_server_start
+music_device_reverse
+music_app_configure_server "$PKG"
+trap music_server_stop EXIT
 # The album art pane (and its gestures) only exist when the track has
-# artwork: a cover.jpg in the album folder is what the scanner picks up
-# (09-player-changes' fixture). Seeded separately from the mp3s so a
-# kept emulator that already has the tones but no cover gets the cover.
-if ! adb_e shell "test -f '/sdcard/Music/E2E Artist/First Album/cover.jpg'"; then
-    ffmpeg -v error -y -f lavfi -i testsrc2=size=512x512 -frames:v 1 /tmp/e2e-cover.jpg
-    adb_e push /tmp/e2e-cover.jpg "/sdcard/Music/E2E Artist/First Album/cover.jpg" >/dev/null
-fi
-
+# artwork: the fixture server serves art for every seeded folder
+# (09-player-changes' fixture; the no-artwork path is 15).
 # --- build + push the double-tap injector (movie_player's MT.java) ---
 build_mt() {
     : "${ANDROID_HOME:?ANDROID_HOME not set}"
@@ -437,7 +422,6 @@ unfold_device(){ adb_e emu unfold >/dev/null 2>&1 || true; sleep 4; }
 e2e_launch "$PKG/.MainActivity"
 e2e_wait_text "Playlists" 30
 wait_dumpable 45
-e2e_grant_tree_via_picker "Tap to choose the music folder" "Music"
 e2e_tap_text "Albums"
 e2e_wait_text "First Album" 20
 e2e_tap_text "First Album"

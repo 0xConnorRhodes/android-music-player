@@ -46,27 +46,24 @@ cleanup_connectivity
 
 adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
 
-seed() { # rel title artist album no freq
-    local rel="$1" title="$2" artist="$3" album="$4" no="$5" freq="$6"
-    if adb_e shell "test -f '/sdcard/Music/$rel'"; then return 0; fi
-    local tmp="/tmp/e2e-music-seed-$no.mp3"
-    ffmpeg -v error -y -f lavfi -i "sine=frequency=${freq}:duration=30" \
-        -metadata title="$title" -metadata artist="$artist" \
-        -metadata album="$album" -metadata album_artist="$artist" \
-        -metadata track="$no" -id3v2_version 3 "$tmp"
-    adb_e shell "mkdir -p '/sdcard/Music/$(dirname "$rel")'" >/dev/null
-    adb_e push "$tmp" "/sdcard/Music/$rel" >/dev/null
-}
+seed() { music_seed_track "$1" "$2" "$3" "$4" "$5" "$6"; }
+. "$(dirname "${BASH_SOURCE[0]}")/server_lib.sh"
 seed "E2E Artist/First Album/01 - Alpha Tone.mp3" "Alpha Tone" "E2E Artist" "First Album" 1 440
 seed "E2E Artist/First Album/02 - Beta Tone.mp3" "Beta Tone" "E2E Artist" "First Album" 2 550
+music_fixture_write_manifest
+music_server_start
+music_device_reverse
+music_app_configure_server "$PKG"
+# One EXIT trap chain: the second registration would otherwise replace
+# the connectivity cleanup.
+trap 'music_server_stop; cleanup_connectivity' EXIT
 
-# --- self-sufficiency: grant the folder and persist the index ---------------
+# --- self-sufficiency: sync the catalog and persist the index ---------------
 # The cold leg needs the library index ON DISK (a cold process loads it
 # in the background; with no index file at all there is genuinely no
 # library). Same dependency 07 documents.
 e2e_launch "$PKG/.MainActivity"
 e2e_wait_text "Playlists" 30
-e2e_grant_tree_via_picker "Tap to choose the music folder" "Music"
 e2e_tap_text "Tracks"
 e2e_wait_text "Alpha Tone" 60
 

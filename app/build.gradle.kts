@@ -56,7 +56,7 @@ android {
 
     defaultConfig {
         applicationId = "com.connor.music_player"
-        minSdk = 26
+        minSdk = 24
         targetSdk = 35
         versionCode = (versionProps.getProperty("versionCode") ?: "1").toInt()
         versionName = versionProps.getProperty("versionName") ?: "1"

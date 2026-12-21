@@ -1032,3 +1032,6 @@ health), MUSIC_PLAYER env wiring in fastapi.nix, and a agent-side
 CLI (music.py in the local-music-player skill) that resolves names
 against the CouchDB catalog, always asks on ambiguity (the agent's
 rule), sends commands, and polls their results.
+
+* Unreleased
+- Download planner for pins, low-storage variants, and library changes; minSdk lowered to 24.

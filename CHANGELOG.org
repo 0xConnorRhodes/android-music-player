@@ -1,4 +1,4 @@
-* Settings import applies the music server URL and token
+* Settings import applies the music server URL and token (v39)
 
 A settings bundle could declare the music server URL and token, and
 the import reported the Server section as filled while writing only

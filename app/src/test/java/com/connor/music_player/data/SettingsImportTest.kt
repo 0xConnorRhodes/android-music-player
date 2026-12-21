@@ -115,11 +115,11 @@ class SettingsImportTest {
     @Test
     fun fieldSectionsCoverEveryKnownField() {
         assertEquals(
-            setOf("Server URL", "Database", "Username", "Password"),
+            setOf("Server URL", "Database", "Username", "Password", "Music server URL", "Music server token"),
             SettingsImport.FIELD_SECTIONS.keys,
         )
         assertEquals(
-            setOf("Playback sync"),
+            setOf("Playback sync", "Server"),
             SettingsImport.FIELD_SECTIONS.values.toSet(),
         )
     }

@@ -1,3 +1,7 @@
+* Downloads, streaming, and low-storage variants
+
+Settings gains music server and downloads sections with test connection, download badges and a Downloaded only filter show per-track state.
+
 * Launch crash fix: the settings-import provider and activity now resolve (v37)
 
 The manifest named the ADB settings-import provider and activity in

@@ -21,6 +21,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -245,6 +246,95 @@ fun SettingsScreen(
                     fontFamily = FontFamily.Monospace,
                     color = if (it.startsWith("OK")) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.error,
+                )
+            }
+
+            Spacer(Modifier.height(16.dp))
+            SettingHeading("Music server")
+            SettingNote("Address and token for downloads and streaming. A token is necessary.")
+            var serverField by remember { mutableStateOf(app.settings.serverUrl) }
+            var tokenField by remember { mutableStateOf("") }
+            OutlinedTextField(value = serverField, onValueChange = { serverField = it },
+                label = { Text("Server address") }, singleLine = true,
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+            OutlinedTextField(value = tokenField, onValueChange = { tokenField = it },
+                label = { Text(if (app.settings.serverToken.isBlank()) "Token" else "Token (stored; type to replace)") },
+                singleLine = true, visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+            var serverTest by remember { mutableStateOf<String?>(null) }
+            var serverTesting by remember { mutableStateOf(false) }
+            Row {
+                androidx.compose.material3.TextButton(onClick = {
+                    app.settings.serverUrl = serverField
+                    if (tokenField.isNotEmpty()) app.settings.serverToken = tokenField
+                    tokenField = ""
+                }) { Text("Save server settings") }
+                androidx.compose.material3.TextButton(onClick = {
+                    if (serverTesting) return@TextButton
+                    serverTesting = true; serverTest = null
+                    scope.launch {
+                        serverTest = try {
+                            val tok = tokenField.ifEmpty { app.settings.serverToken }
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                com.connor.music_player.data.MusicServerClient(serverField, tok).ping()
+                            }
+                            "OK"
+                        } catch (e: Exception) { e.toString() }
+                        serverTesting = false
+                    }
+                }) { Text(if (serverTesting) "Testing..." else "Test connection") }
+            }
+            serverTest?.let { Text(it, style = MaterialTheme.typography.bodySmall,
+                fontFamily = FontFamily.Monospace,
+                color = if (it == "OK") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error) }
+
+            Spacer(Modifier.height(16.dp))
+            SettingHeading("Downloads")
+            var dlAll by remember { mutableStateOf(app.settings.downloadEverything) }
+            var low by remember { mutableStateOf(app.settings.lowStorage) }
+            var cacheMb by remember { mutableStateOf(app.settings.cacheLimitMb) }
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Text("Download everything", Modifier.weight(1f))
+                Switch(checked = dlAll, onCheckedChange = { dlAll = it; app.settings.downloadEverything = it })
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Text("Low storage", Modifier.weight(1f))
+                Switch(checked = low, onCheckedChange = { low = it; app.settings.lowStorage = it })
+            }
+            Text("Stream cache limit: $cacheMb MB", style = MaterialTheme.typography.bodyMedium)
+            Slider(value = cacheMb.toFloat(), onValueChange = { cacheMb = it.toInt(); app.settings.cacheLimitMb = cacheMb },
+                valueRange = 50f..2000f, modifier = Modifier.fillMaxWidth())
+            var syncMsg by remember { mutableStateOf<String?>(null) }
+            Button(onClick = {
+                scope.launch {
+                    syncMsg = try {
+                        val n = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            com.connor.music_player.data.MusicServerClient(
+                                app.settings.serverUrl, app.settings.serverToken).manifest().size
+                        }
+                        "Catalog: $n tracks"
+                    } catch (e: Exception) { e.toString() }
+                }
+            }, modifier = Modifier.padding(top = 8.dp)) { Text("Sync now") }
+            syncMsg?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            val store = remember { com.connor.music_player.data.DownloadStore(app) }
+            val dlBytes = remember { store.downloadsDir.walkTopDown().filter { it.isFile }.sumOf { it.length() } }
+            val cacheBytes = remember { store.cacheDir.walkTopDown().filter { it.isFile }.sumOf { it.length() } }
+            Text("Downloads: ${dlBytes / 1048576} MB, stream cache: ${cacheBytes / 1048576} MB",
+                style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+            var confirmDeleteAll by remember { mutableStateOf(false) }
+            Button(onClick = { confirmDeleteAll = true }, modifier = Modifier.padding(top = 8.dp)) {
+                Text("Delete all downloaded music")
+            }
+            if (confirmDeleteAll) {
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { confirmDeleteAll = false },
+                    title = { Text("Delete all downloaded music?") },
+                    text = { Text("Downloads ${dlBytes / 1048576} MB and stream cache ${cacheBytes / 1048576} MB will be removed.") },
+                    confirmButton = { androidx.compose.material3.TextButton(onClick = {
+                        store.deleteAll(); confirmDeleteAll = false
+                    }) { Text("Delete") } },
+                    dismissButton = { androidx.compose.material3.TextButton(onClick = { confirmDeleteAll = false }) { Text("Cancel") } }
                 )
             }
 

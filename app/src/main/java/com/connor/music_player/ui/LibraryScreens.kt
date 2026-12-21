@@ -64,6 +64,8 @@ import com.connor.music_player.data.playlistPickerOrder
 import com.connor.music_player.data.QueueContext
 import com.connor.music_player.data.QueueContextType
 import com.connor.music_player.data.Track
+import com.connor.music_player.data.DownloadStore
+import com.connor.music_player.data.TrackBadge
 import com.connor.music_player.data.playQueueForTap
 import kotlinx.coroutines.launch
 
@@ -112,6 +114,18 @@ fun TrackRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+        val badge = remember(track.relPath) { DownloadStore(app).badge(track.relPath, emptySet()) }
+        Text(
+            when (badge) {
+                TrackBadge.DOWNLOADED -> "Downloaded"
+                TrackBadge.CACHED -> "Cached"
+                TrackBadge.DOWNLOADING -> "Downloading"
+                TrackBadge.NOT_DOWNLOADED -> ""
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(end = 4.dp)
+        )
         Text(
             formatDuration(track.durationMs),
             style = MaterialTheme.typography.bodySmall,
@@ -460,19 +474,32 @@ fun TracksTab(pullState: PullToSearchState, modifier: Modifier = Modifier) {
         EmptyNote("No tracks found in the music folder yet. Check the folder in Settings.")
         return
     }
-    LazyColumn(modifier.fillMaxSize().pullToSearch(pullState)) {
-        items(tracks, key = { it.relPath }) { track ->
+    var downloadedOnly by remember { mutableStateOf(false) }
+    val shown = if (downloadedOnly) {
+        val store = DownloadStore(app)
+        tracks.filter { store.badge(it.relPath, emptySet()) == TrackBadge.DOWNLOADED }
+    } else tracks
+    Column(modifier.fillMaxSize()) {
+        Row(verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+            Text("Downloaded only", Modifier.weight(1f))
+            androidx.compose.material3.Switch(checked = downloadedOnly,
+                onCheckedChange = { downloadedOnly = it })
+        }
+        LazyColumn(Modifier.fillMaxSize().pullToSearch(pullState)) {
+        items(shown, key = { it.relPath }) { track ->
             TrackRow(
                 track = track,
                 isCurrent = np?.relPath == track.relPath,
                 onTap = {
-                    val ids = tracks.map { it.relPath }
+                    val ids = shown.map { it.relPath }
                     app.player.playQueue(
                         ids, ids.indexOf(track.relPath),
                         QueueContext(QueueContextType.ALL_TRACKS, "All tracks")
                     )
                 }
             )
+        }
         }
     }
 }

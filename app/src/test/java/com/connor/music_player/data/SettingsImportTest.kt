@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
@@ -110,6 +111,53 @@ class SettingsImportTest {
         val parsed = SettingsImport.parse(bundle("\"Password\": \"pw-123\""))
         SettingsImport.apply(parsed, store())
         assertEquals("pw-123", store().couchPassword.value)
+    }
+
+    /** Applies every field FIELD_SECTIONS declares and asserts each
+     *  one landed in the store, so a declared field without an apply
+     *  branch fails here twice over: the applied list comes up short,
+     *  and [storedValue] has no arm for the new name. */
+    @Test
+    fun applyWritesEveryDeclaredField() {
+        val s = store()
+        // Padded values pin the trimming each branch applies; the
+        // password is written as typed, exactly like the settings page.
+        val inputs = mapOf(
+            "Server URL" to " https://db.example.com ",
+            "Database" to " infra-music_player ",
+            "Username" to " music-player ",
+            "Password" to "pw-123",
+            "Music server URL" to " https://srv.example.com ",
+            "Music server token" to "tok-123",
+        )
+        val parsed = SettingsImport.parse(
+            bundle(inputs.entries.joinToString(",") { "\"${it.key}\": \"${it.value}\"" })
+        )
+        val applied = SettingsImport.apply(parsed, s)
+        assertEquals(SettingsImport.FIELD_SECTIONS.keys.toList(), applied)
+        for (name in SettingsImport.FIELD_SECTIONS.keys) {
+            val expected = if (name == "Password") inputs.getValue(name)
+            else inputs.getValue(name).trim()
+            assertEquals(name, expected, storedValue(s, name))
+        }
+        // The token at rest is ciphertext, never the value itself.
+        val rawToken = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+            .getString("serverToken", null)
+        assertNotEquals(inputs.getValue("Music server token"), rawToken)
+    }
+
+    /** Reads each declared field back from the store property the
+     *  settings page and the app read. */
+    private fun storedValue(s: SettingsStore, name: String): String = when (name) {
+        "Server URL" -> s.couchUrl.value
+        "Database" -> s.couchDbName.value
+        "Username" -> s.couchUser.value
+        "Password" -> s.couchPassword.value
+        "Music server URL" -> s.serverUrl
+        "Music server token" -> s.serverToken
+        else -> throw AssertionError(
+            "FIELD_SECTIONS declares \"$name\" but the test cannot read it back."
+        )
     }
 
     @Test

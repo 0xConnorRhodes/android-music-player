@@ -1,3 +1,17 @@
+* Settings import applies the music server URL and token
+
+A settings bundle could declare the music server URL and token, and
+the import reported the Server section as filled while writing only
+the four sync fields. The two music server fields were skipped, so
+first sync still had no server address or token to use. The import
+now writes both values through the same store the settings page
+saves with: the URL into the server URL setting, the token into the
+Keystore-encrypted token setting, both trimmed, and both named in
+the applied field list the ADB import prints. A unit test applies a
+bundle carrying every declared field and asserts each value reached
+its setting, so a field the import declares but does not handle
+fails the suite instead of passing silently.
+
 * Downloads, streaming, and low-storage variants (v38)
 
 Settings gains music server and downloads sections with test connection, download badges and a Downloaded only filter show per-track state.

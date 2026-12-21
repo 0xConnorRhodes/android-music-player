@@ -92,10 +92,11 @@ object SettingsImport {
     }
 
     /** Writes the bundle's known fields through the same store methods
-     *  the settings page uses (the password lands Keystore-encrypted
-     *  through it), and returns the applied field names. Unknown
-     *  fields are skipped. Secrets never pass through any visible
-     *  state: the section UI shows field names only. */
+     *  the settings page uses (the password and the music server token
+     *  land Keystore-encrypted through it), and returns the applied
+     *  field names. Unknown fields are skipped. Secrets never pass
+     *  through any visible state: the section UI shows field names
+     *  only. */
     fun apply(bundle: ImportBundle, store: SettingsStore): List<String> {
         val applied = mutableListOf<String>()
         for ((name, value) in bundle.fields) {
@@ -104,6 +105,8 @@ object SettingsImport {
                 "Database" -> { store.setCouchDbName(value.trim()); applied.add(name) }
                 "Username" -> { store.setCouchUser(value.trim()); applied.add(name) }
                 "Password" -> { store.setCouchPassword(value); applied.add(name) }
+                "Music server URL" -> { store.serverUrl = value.trim(); applied.add(name) }
+                "Music server token" -> { store.serverToken = value.trim(); applied.add(name) }
                 else -> continue
             }
         }

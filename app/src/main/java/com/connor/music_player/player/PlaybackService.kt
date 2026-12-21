@@ -59,6 +59,14 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         val player = ExoPlayer.Builder(this, MusicRenderersFactory(this))
+            // Server streams go through the authenticated, cache-writing
+            // data source (StreamDataSources); downloads and cached
+            // tracks are file URIs the default file source handles.
+            .setMediaSourceFactory(
+                androidx.media3.exoplayer.source.DefaultMediaSourceFactory(
+                    PlayerDataSourceFactory(this)
+                )
+            )
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)

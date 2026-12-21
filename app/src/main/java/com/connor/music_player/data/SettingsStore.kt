@@ -50,35 +50,6 @@ class SettingsStore(context: Context, cipher: SecretCipher = KeystoreCipher()) {
         prefs.edit { putFloat(KEY_PREAMP_WITHOUT, db) }
     }
 
-    /**
-     * The music folder the user picked with the system folder picker
-     * (ACTION_OPEN_DOCUMENT_TREE), as a persisted tree URI string, with
-     * its display name alongside. v1 read a raw file path under
-     * all-files access instead; a path cannot be converted into a SAF
-     * grant, so an upgraded install has no URI here until the user
-     * picks the folder once - the UI prompts for exactly that.
-     */
-    private val _musicRootUri = MutableStateFlow(prefs.getString(KEY_MUSIC_ROOT_URI, null))
-    val musicRootUri: StateFlow<String?> = _musicRootUri
-
-    private val _musicRootName = MutableStateFlow(
-        prefs.getString(KEY_MUSIC_ROOT_NAME, null) ?: ""
-    )
-    val musicRootName: StateFlow<String> = _musicRootName
-
-    fun setMusicRoot(treeUri: String, displayName: String) {
-        _musicRootUri.value = treeUri
-        _musicRootName.value = displayName
-        prefs.edit {
-            putString(KEY_MUSIC_ROOT_URI, treeUri)
-            putString(KEY_MUSIC_ROOT_NAME, displayName)
-        }
-    }
-
-    /** v1's raw-path setting, kept readable for the upgrade path only. */
-    val legacyMusicRootPath: String?
-        get() = prefs.getString(KEY_MUSIC_ROOT, null)
-
     // ---- server settings, entered once in Settings -----------------------
     // The CouchDB connection: sync (playlists, the track catalog, the
     // now-playing document) runs only when all four fields are set. The
@@ -139,12 +110,32 @@ class SettingsStore(context: Context, cipher: SecretCipher = KeystoreCipher()) {
         prefs.edit { putString(KEY_DEVICE_NAME, name) }
     }
 
-    var serverUrl: String
-        get() = prefs.getString("serverUrl", "") ?: ""
-        set(v) { prefs.edit { putString("serverUrl", v) } }
-    var serverToken: String
-        get() = decryptSecret(prefs.getString("serverToken", null))
-        set(v) { prefs.edit { putString("serverToken", cipher.encrypt(v)) } }
+    // The music server (manifest, downloads, streaming) address and
+    // bearer token, as reactive flows: the first-run gate reads them, so
+    // saving the settings page turns the library on without a restart.
+    // A stored token that fails to decrypt (restored prefs, Keystore
+    // reset) reads as blank, which is just "not configured".
+    private val _serverUrl = MutableStateFlow(prefs.getString("serverUrl", "").orEmpty())
+    val serverUrl: StateFlow<String> = _serverUrl
+    private val _serverToken = MutableStateFlow(decryptSecret(prefs.getString("serverToken", null)))
+    val serverToken: StateFlow<String> = _serverToken
+
+    /** True when the music server has both an address and a token. The
+     *  catalog, downloads, and streaming all key on this. */
+    fun serverConfigured(): Boolean =
+        _serverUrl.value.isNotBlank() && _serverToken.value.isNotBlank()
+
+    fun setServerUrl(url: String) {
+        val v = url.trim().trimEnd('/')
+        _serverUrl.value = v
+        prefs.edit { putString("serverUrl", v) }
+    }
+
+    fun setServerToken(token: String) {
+        _serverToken.value = token
+        prefs.edit { putString("serverToken", cipher.encrypt(token)) }
+    }
+
     var downloadEverything: Boolean
         get() = prefs.getBoolean("downloadEverything", false)
         set(v) { prefs.edit { putBoolean("downloadEverything", v) } }
@@ -163,9 +154,6 @@ class SettingsStore(context: Context, cipher: SecretCipher = KeystoreCipher()) {
         private const val KEY_RG_MODE = "replayGainMode"
         private const val KEY_PREAMP_WITH = "preampWithDb"
         private const val KEY_PREAMP_WITHOUT = "preampWithoutDb"
-        private const val KEY_MUSIC_ROOT = "musicRootPath"
-        private const val KEY_MUSIC_ROOT_URI = "musicRootUri"
-        private const val KEY_MUSIC_ROOT_NAME = "musicRootName"
         private const val KEY_DEVICE_NAME = "deviceName"
         const val DEFAULT_SYNC_DB = "infra-music_player"
         private const val KEY_COUCH_URL = "couchUrl"

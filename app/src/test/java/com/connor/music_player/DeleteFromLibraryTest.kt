@@ -188,6 +188,7 @@ class DeleteFromLibraryTest {
             settings = SettingsStore(context()),
             queueStore = QueueStore(context()),
             trackFor = { null },
+            resolveUri = { null },
             onNowPlayingChanged = { }
         ),
         deviceName = { "test" },

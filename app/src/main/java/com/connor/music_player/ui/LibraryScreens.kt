@@ -471,7 +471,7 @@ fun TracksTab(pullState: PullToSearchState, modifier: Modifier = Modifier) {
     val tracks by app.library.tracks.collectAsState()
     val np by app.player.nowPlaying.collectAsState()
     if (tracks.isEmpty()) {
-        EmptyNote("No tracks found in the music folder yet. Check the folder in Settings.")
+        EmptyNote("No tracks in the catalog yet. Sync your music server from Settings.")
         return
     }
     var downloadedOnly by remember { mutableStateOf(false) }
@@ -514,7 +514,7 @@ fun AlbumsTab(
     val tracks by app.library.tracks.collectAsState()
     val albums = remember(tracks) { app.library.albums() }
     if (albums.isEmpty()) {
-        EmptyNote("No albums found in the music folder yet.")
+        EmptyNote("No albums in the catalog yet. Sync your music server from Settings.")
         return
     }
     LazyVerticalGrid(
@@ -564,7 +564,7 @@ fun ArtistsTab(
     val tracks by app.library.tracks.collectAsState()
     val artists = remember(tracks) { app.library.artists() }
     if (artists.isEmpty()) {
-        EmptyNote("No artists found in the music folder yet.")
+        EmptyNote("No artists in the catalog yet. Sync your music server from Settings.")
         return
     }
     LazyColumn(modifier.fillMaxSize().pullToSearch(pullState)) {

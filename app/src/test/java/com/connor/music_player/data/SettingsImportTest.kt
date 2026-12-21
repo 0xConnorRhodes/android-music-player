@@ -153,8 +153,8 @@ class SettingsImportTest {
         "Database" -> s.couchDbName.value
         "Username" -> s.couchUser.value
         "Password" -> s.couchPassword.value
-        "Music server URL" -> s.serverUrl
-        "Music server token" -> s.serverToken
+        "Music server URL" -> s.serverUrl.value
+        "Music server token" -> s.serverToken.value
         else -> throw AssertionError(
             "FIELD_SECTIONS declares \"$name\" but the test cannot read it back."
         )

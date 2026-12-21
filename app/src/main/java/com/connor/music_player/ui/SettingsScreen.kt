@@ -51,7 +51,6 @@ import kotlinx.coroutines.launch
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit,
-    onPickFolder: () -> Unit,
     pendingImportUri: String? = null,
 ) {
     val app = App.get()
@@ -60,7 +59,6 @@ fun SettingsScreen(
     val rgMode by app.settings.replayGainMode.collectAsState()
     val preampWith by app.settings.preampWithDb.collectAsState()
     val preampWithout by app.settings.preampWithoutDb.collectAsState()
-    val rootName by app.settings.musicRootName.collectAsState()
     // Sync fields. Seeded from the store once; saved by the section's
     // Save button (the store is re-read per sync call, so saving is
     // live). The password field starts blank: the stored secret never
@@ -73,9 +71,8 @@ fun SettingsScreen(
     var dbField by remember(couchDbName) { mutableStateOf(couchDbName) }
     var userField by remember(couchUser) { mutableStateOf(couchUser) }
     var passwordField by remember(couchUser) { mutableStateOf("") }
-    val rootUri by app.settings.musicRootUri.collectAsState()
     val tracks by app.library.tracks.collectAsState()
-    val scanning by app.library.scanning.collectAsState()
+    val syncing by app.catalogSyncing.collectAsState()
 
     Scaffold(
         topBar = {
@@ -251,30 +248,38 @@ fun SettingsScreen(
 
             Spacer(Modifier.height(16.dp))
             SettingHeading("Music server")
-            SettingNote("Address and token for downloads and streaming. A token is necessary.")
-            var serverField by remember { mutableStateOf(app.settings.serverUrl) }
+            SettingNote(
+                "Address and token for the catalog, downloads, and " +
+                    "streaming. The catalog comes from this server's " +
+                    "manifest; a token is necessary."
+            )
+            var serverField by remember(app.settings.serverUrl.collectAsState().value) { mutableStateOf(app.settings.serverUrl.value) }
             var tokenField by remember { mutableStateOf("") }
             OutlinedTextField(value = serverField, onValueChange = { serverField = it },
                 label = { Text("Server address") }, singleLine = true,
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
             OutlinedTextField(value = tokenField, onValueChange = { tokenField = it },
-                label = { Text(if (app.settings.serverToken.isBlank()) "Token" else "Token (stored; type to replace)") },
+                label = { Text(if (app.settings.serverToken.value.isBlank()) "Token" else "Token (stored; type to replace)") },
                 singleLine = true, visualTransformation = PasswordVisualTransformation(),
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
             var serverTest by remember { mutableStateOf<String?>(null) }
             var serverTesting by remember { mutableStateOf(false) }
             Row {
                 androidx.compose.material3.TextButton(onClick = {
-                    app.settings.serverUrl = serverField
-                    if (tokenField.isNotEmpty()) app.settings.serverToken = tokenField
+                    app.settings.setServerUrl(serverField)
+                    if (tokenField.isNotEmpty()) app.settings.setServerToken(tokenField)
                     tokenField = ""
+                    // Saving a working server immediately brings the
+                    // catalog in; the first-run gate on the main screen
+                    // clears as soon as the address and token exist.
+                    scope.launch { app.syncCatalogAndDownloads(force = true) }
                 }) { Text("Save server settings") }
                 androidx.compose.material3.TextButton(onClick = {
                     if (serverTesting) return@TextButton
                     serverTesting = true; serverTest = null
                     scope.launch {
                         serverTest = try {
-                            val tok = tokenField.ifEmpty { app.settings.serverToken }
+                            val tok = tokenField.ifEmpty { app.settings.serverToken.value }
                             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                                 com.connor.music_player.data.MusicServerClient(serverField, tok).ping()
                             }
@@ -293,30 +298,31 @@ fun SettingsScreen(
             var dlAll by remember { mutableStateOf(app.settings.downloadEverything) }
             var low by remember { mutableStateOf(app.settings.lowStorage) }
             var cacheMb by remember { mutableStateOf(app.settings.cacheLimitMb) }
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Row(verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().clickable { dlAll = !dlAll; app.settings.downloadEverything = dlAll }) {
                 Text("Download everything", Modifier.weight(1f))
                 Switch(checked = dlAll, onCheckedChange = { dlAll = it; app.settings.downloadEverything = it })
             }
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Text(
+                "Downloads every track in the server catalog to this " +
+                    "device's private storage during catalog sync.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().clickable { low = !low; app.settings.lowStorage = low }) {
                 Text("Low storage", Modifier.weight(1f))
                 Switch(checked = low, onCheckedChange = { low = it; app.settings.lowStorage = it })
             }
+            Text(
+                "Prefers the server's smaller streaming variant over the " +
+                    "original file, when one exists.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
             Text("Stream cache limit: $cacheMb MB", style = MaterialTheme.typography.bodyMedium)
             Slider(value = cacheMb.toFloat(), onValueChange = { cacheMb = it.toInt(); app.settings.cacheLimitMb = cacheMb },
                 valueRange = 50f..2000f, modifier = Modifier.fillMaxWidth())
-            var syncMsg by remember { mutableStateOf<String?>(null) }
-            Button(onClick = {
-                scope.launch {
-                    syncMsg = try {
-                        val n = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                            com.connor.music_player.data.MusicServerClient(
-                                app.settings.serverUrl, app.settings.serverToken).manifest().size
-                        }
-                        "Catalog: $n tracks"
-                    } catch (e: Exception) { e.toString() }
-                }
-            }, modifier = Modifier.padding(top = 8.dp)) { Text("Sync now") }
-            syncMsg?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             val store = remember { com.connor.music_player.data.DownloadStore(app) }
             val dlBytes = remember { store.downloadsDir.walkTopDown().filter { it.isFile }.sumOf { it.length() } }
             val cacheBytes = remember { store.cacheDir.walkTopDown().filter { it.isFile }.sumOf { it.length() } }
@@ -330,9 +336,15 @@ fun SettingsScreen(
                 androidx.compose.material3.AlertDialog(
                     onDismissRequest = { confirmDeleteAll = false },
                     title = { Text("Delete all downloaded music?") },
-                    text = { Text("Downloads ${dlBytes / 1048576} MB and stream cache ${cacheBytes / 1048576} MB will be removed.") },
+                    text = { Text(
+                        "All downloads and the stream cache are removed, and " +
+                            "the stored catalog and album art are cleared with " +
+                            "them. The library returns on the next catalog sync, " +
+                            "rebuilt from the server manifest. " +
+                            "(${dlBytes / 1048576} MB downloads, ${cacheBytes / 1048576} MB cache.)"
+                    ) },
                     confirmButton = { androidx.compose.material3.TextButton(onClick = {
-                        store.deleteAll(); confirmDeleteAll = false
+                        app.deleteAllLocalMusic(); confirmDeleteAll = false
                     }) { Text("Delete") } },
                     dismissButton = { androidx.compose.material3.TextButton(onClick = { confirmDeleteAll = false }) { Text("Cancel") } }
                 )
@@ -341,32 +353,20 @@ fun SettingsScreen(
             Spacer(Modifier.height(16.dp))
             SettingHeading("Library")
             SettingNote(
-                "The player reads only the music folder you choose with " +
-                    "the system folder picker, through that folder's " +
-                    "read grant. Nothing else on the phone is indexed."
+                "The catalog is your music server's manifest, cached on " +
+                    "this device for offline browsing. Album art is cached " +
+                    "alongside it. Nothing on this phone outside this " +
+                    "app's storage is indexed."
             )
             Text(
-                when {
-                    rootUri == null -> "No folder chosen"
-                    rootName.isNotBlank() -> rootName
-                    else -> "Music folder"
-                },
+                "${tracks.size} tracks in the catalog",
                 style = MaterialTheme.typography.bodyMedium
             )
             Button(
-                onClick = onPickFolder,
+                onClick = { scope.launch { app.syncCatalogAndDownloads(force = true) } },
+                enabled = !syncing,
                 modifier = Modifier.padding(top = 8.dp)
-            ) { Text("Change folder") }
-            Text(
-                "${tracks.size} tracks indexed",
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(top = 12.dp)
-            )
-            Button(
-                onClick = { scope.launch { app.rescanAndPublish() } },
-                enabled = !scanning,
-                modifier = Modifier.padding(top = 8.dp)
-            ) { Text(if (scanning) "Scanning…" else "Rescan library") }
+            ) { Text(if (syncing) "Syncing…" else "Sync catalog") }
             Spacer(Modifier.height(24.dp))
         }
     }

@@ -1,13 +1,24 @@
 # Music Player
 
-A folder-based local music player for Android, with optional CouchDB sync for playlists, the track catalog, and now-playing.
+A local music player for Android that reads its catalog from a music
+server's manifest, with optional CouchDB sync for playlists and the
+now-playing document.
 
 ## What it does
 
-- You pick a music folder with the system folder picker; the app scans
-  it into an on-device catalog (title, artist, album, track number and
-  ReplayGain tags read from the files themselves) and plays from that
-  folder only. Nothing else on the phone is indexed.
+- The catalog is your music server's manifest: the app fetches it
+  over a token-authenticated app API and caches it on device for
+  offline browsing, with album art cached alongside it. Track
+  identity is the manifest's relPath.
+- First run with no server configured opens on a setup screen that
+  points at Settings, where the server address and token are entered
+  or imported and checked with Test connection. Settings bundles
+  (in-app or over ADB) fill the same fields.
+- Audio lives in app-private storage or streams from the server: a
+  track plays from its download first, then the rolling stream cache
+  (a streamed file is cached as it plays), then the server, which
+  supports Range. ReplayGain tags are read from stored files, or
+  from the manifest when the server declares them.
 - Playback is Media3/ExoPlayer with a media session: a queue,
   playlists you can create, edit and reorder, shuffle and repeat,
   ReplayGain volume leveling (smart, track, or album gain, with
@@ -17,11 +28,11 @@ A folder-based local music player for Android, with optional CouchDB sync for pl
   dates.
 - Optional sync: enter a CouchDB server URL, database, username and
   password in Settings and the app syncs playlists (two-way,
-  last-writer-wins), publishes the track catalog after each scan, and
-  publishes a now-playing document. Any other client that reads and
-  writes the same document shapes can share the library state; a web
-  player is one example. Sync stays off until all four fields are
-  set, and the password is stored Keystore-encrypted.
+  last-writer-wins) and publishes a now-playing document. Any other
+  client that reads and writes the same document shapes can share
+  the library state; a web player is one example. Sync stays off
+  until all four fields are set, and the password is stored
+  Keystore-encrypted.
 - Delete from library: from the player you can ask for a track to be
   deleted. The app files a request document in the sync database; a
   companion service watching the database performs the actual file

@@ -19,6 +19,11 @@ data class ReplayGainTags(
     val isEmpty: Boolean
         get() = trackGainDb == null && albumGainDb == null
 
+    /** True when any of the four values is present. */
+    val hasAny: Boolean
+        get() = trackGainDb != null || albumGainDb != null ||
+            trackPeak != null || albumPeak != null
+
     companion object {
         /**
          * Tolerant gain parse: strip everything except digits, '.', '-',

@@ -36,6 +36,7 @@ class SyncEngineLoadedTest {
             settings = SettingsStore(ApplicationProvider.getApplicationContext()),
             queueStore = QueueStore(ApplicationProvider.getApplicationContext()),
             trackFor = { null },
+            resolveUri = { null },
             onNowPlayingChanged = { }
         ),
         deviceName = { "test" },

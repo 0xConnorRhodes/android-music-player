@@ -105,8 +105,8 @@ object SettingsImport {
                 "Database" -> { store.setCouchDbName(value.trim()); applied.add(name) }
                 "Username" -> { store.setCouchUser(value.trim()); applied.add(name) }
                 "Password" -> { store.setCouchPassword(value); applied.add(name) }
-                "Music server URL" -> { store.serverUrl = value.trim(); applied.add(name) }
-                "Music server token" -> { store.serverToken = value.trim(); applied.add(name) }
+                "Music server URL" -> { store.setServerUrl(value.trim()); applied.add(name) }
+                "Music server token" -> { store.setServerToken(value.trim()); applied.add(name) }
                 else -> continue
             }
         }

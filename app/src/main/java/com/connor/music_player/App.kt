@@ -2,10 +2,15 @@ package com.connor.music_player
 
 import androidx.compose.runtime.mutableStateOf
 import android.app.Application
+import android.net.Uri
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.SystemClock
+import com.connor.music_player.data.DownloadEngine
+import com.connor.music_player.data.DownloadStore
 import com.connor.music_player.data.LibraryStore
+import com.connor.music_player.data.ManifestTrack
+import com.connor.music_player.data.MusicServerClient
 import com.connor.music_player.data.PendingDelete
 import com.connor.music_player.data.PlaylistStore
 import com.connor.music_player.data.QueueStore
@@ -24,6 +29,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import okhttp3.OkHttpClient
 import java.util.UUID
 import java.util.concurrent.TimeUnit
@@ -46,6 +54,8 @@ class App : Application() {
     lateinit var playlists: PlaylistStore
         private set
     lateinit var queue: QueueStore
+        private set
+    lateinit var downloads: DownloadStore
         private set
     lateinit var player: PlayerConnection
         private set
@@ -81,6 +91,15 @@ class App : Application() {
 
     private var nowPlayingPublishJob: Job? = null
 
+    /** Serializes catalog syncs; the debounce keeps the app-open and
+     *  settings-saved triggers from double-fetching. */
+    private val catalogSyncMutex = Mutex()
+    @Volatile private var lastCatalogSyncElapsedMs = 0L
+
+    private val _catalogSyncing = MutableStateFlow(false)
+    /** True while a catalog sync (manifest + art + downloads) runs. */
+    val catalogSyncing: StateFlow<Boolean> = _catalogSyncing
+
     override fun onCreate() {
         super.onCreate()
         // Debug builds only: flag main-thread disk IO in logcat
@@ -105,11 +124,13 @@ class App : Application() {
         library = LibraryStore(this)
         playlists = PlaylistStore(this)
         queue = QueueStore(this)
+        downloads = DownloadStore(this)
         player = PlayerConnection(
             appContext = this,
             settings = settings,
             queueStore = queue,
             trackFor = { library.track(it) },
+            resolveUri = { playbackUri(it) },
             onNowPlayingChanged = { scheduleNowPlayingPublish() }
         )
         player.connect()
@@ -148,13 +169,13 @@ class App : Application() {
 
         applicationScope.launch {
             // The playlist reconcile first: it is one CouchDB roundtrip,
-            // while rescanAndPublish walks the whole folder tree before
-            // it gets to its own sync - waiting for it held the
-            // playlists back behind the entire scan (the cold-start
-            // pop-in). The scan then continues in the background and
-            // reconciles the catalog when it finishes.
+            // while the catalog sync fetches the whole manifest and the
+            // art cache before it gets to its own playlist push - waiting
+            // for it held the playlists back behind the entire sync (the
+            // cold-start pop-in). The catalog then continues in the
+            // background and syncs again when it finishes.
             sync.syncPlaylists()
-            rescanAndPublish()
+            syncCatalogAndDownloads()
             reconcileDeleteRequests()
         }
         applicationScope.launch {
@@ -176,27 +197,119 @@ class App : Application() {
     }
 
     /**
-     * Scan the picked music folder, publish the catalog, reconcile
-     * playlists. Without a picked folder (fresh install, or a v1
-     * upgrade that has not picked one yet) there is nothing to scan -
-     * the UI prompts for the pick.
+     * Catalog sync, the whole pipeline: fetch the server manifest,
+     * cache album art, apply the catalog, publish the diff to CouchDB,
+     * sync playlists, and bring downloads in line. Without configured
+     * server settings there is nothing to fetch - the UI shows the
+     * server setup prompt instead. Debounced: the app-open and
+     * settings-saved triggers collapse into one run when they land
+     * together; [force] bypasses the debounce (Settings' sync button,
+     * delete reconcile).
      */
-    suspend fun rescanAndPublish() {
-        val treeUri = settings.musicRootUri.value ?: return
-        val root = runCatching {
-            androidx.documentfile.provider.DocumentFile.fromTreeUri(this, android.net.Uri.parse(treeUri))
-        }.getOrNull() ?: return
-        if (!root.isDirectory || !root.canRead()) return
-        val scan = runCatching { library.scan(root) }.getOrNull()
-            ?: return
-        // Recently Added, maintained here after each rescan: the scan
-        // merged the firstSeen map, so the top-50 membership is a pure
-        // read. upsert writes only when membership changed, and the
-        // syncPlaylists below pushes it through the normal path.
-        val recentlyChanged = playlists.upsertRecentlyAdded(library.recentlyAddedTrackIds(scan.tracks))
-        android.util.Log.i("MusicPlayer", "rescan: recentlyAdded changed=$recentlyChanged tracks=${scan.tracks.size}")
-        sync.publishCatalog(scan, treeUri)
-        sync.syncPlaylists()
+    suspend fun syncCatalogAndDownloads(force: Boolean = false) {
+        if (!settings.serverConfigured()) return
+        val elapsed = SystemClock.elapsedRealtime()
+        if (!force && elapsed - lastCatalogSyncElapsedMs < 15_000) return
+        catalogSyncMutex.withLock {
+            if (!settings.serverConfigured()) return
+            val inner = SystemClock.elapsedRealtime()
+            if (!force && inner - lastCatalogSyncElapsedMs < 15_000) return
+            _catalogSyncing.value = true
+            try {
+                val client = MusicServerClient(
+                    settings.serverUrl.value, settings.serverToken.value
+                )
+                val manifest = withContext(Dispatchers.IO) {
+                    client.manifest()
+                }
+                withContext(Dispatchers.IO) { cacheMissingArt(client, manifest) }
+                val tracks = manifest.map { m ->
+                    m.toTrack(
+                        library.artFileFor(m.relPath).takeIf { library.hasCachedArt(m.relPath) }?.absolutePath
+                    )
+                }
+                val scan = library.applyCatalog(tracks)
+                // Recently Added, maintained here after each sync: the
+                // apply merged the firstSeen map, so the top-50
+                // membership is a pure read. upsert writes only when
+                // membership changed, and the syncPlaylists below pushes
+                // it through the normal path.
+                val recentlyChanged =
+                    playlists.upsertRecentlyAdded(library.recentlyAddedTrackIds(scan.tracks))
+                android.util.Log.i(
+                    "MusicPlayer",
+                    "catalog sync: recentlyAdded changed=$recentlyChanged tracks=${scan.tracks.size}"
+                )
+                sync.publishCatalog(scan, rootLabel = "server " + settings.serverUrl.value)
+                sync.syncPlaylists()
+                lastCatalogSyncElapsedMs = SystemClock.elapsedRealtime()
+                DownloadEngine.syncDownloads(
+                    context = this,
+                    client = client,
+                    manifest = manifest,
+                    library = library,
+                    settings = settings,
+                    downloads = downloads
+                )
+            } catch (e: Exception) {
+                // Offline or a bad server address: the cached catalog
+                // stays authoritative for browsing; the next trigger
+                // retries. The raw error is in logcat.
+                android.util.Log.w("MusicPlayer", "catalog sync failed", e)
+            } finally {
+                _catalogSyncing.value = false
+            }
+        }
+    }
+
+    /** Fetch album art for every track whose folder the art cache does
+     *  not hold yet (one fetch per folder; the server serves the
+     *  folder cover, or the track's embedded art). Failures leave the
+     *  folder unfetched: the next sync retries. */
+    private fun cacheMissingArt(client: MusicServerClient, manifest: List<ManifestTrack>) {
+        val seenFolders = HashSet<String>()
+        for (m in manifest) {
+            val folder = m.relPath.substringBeforeLast('/')
+            if (!seenFolders.add(folder)) continue
+            if (library.hasCachedArt(m.relPath)) continue
+            runCatching {
+                client.art(m.relPath, library.artFileFor(m.relPath))
+            }
+        }
+    }
+
+    /**
+     * What the player opens for a track, in order: the download file,
+     * the stream-cache file, then the server stream URL. Null when the
+     * track is stored nowhere and no server is configured.
+     */
+    fun playbackUri(track: com.connor.music_player.data.Track): Uri? {
+        downloads.fileFor(track.relPath).takeIf { it.isFile }?.let {
+            return Uri.fromFile(it)
+        }
+        downloads.cacheFileFor(track.relPath).takeIf { it.isFile }?.let {
+            return Uri.fromFile(it)
+        }
+        if (!settings.serverConfigured()) return null
+        val q = java.net.URLEncoder.encode(track.relPath, "UTF-8")
+        return Uri.parse(settings.serverUrl.value.trimEnd('/') + "/api/app/audio?path=$q")
+    }
+
+    /** A finished stream capture landed in the cache: read its
+     *  ReplayGain tags into the catalog (the stored file is the
+     *  ground truth for those tags). */
+    fun onStreamCached(relPath: String, file: java.io.File) {
+        applicationScope.launch { library.applyReplayGainFromFile(relPath, file) }
+    }
+
+    /**
+     * Delete-all, the whole local footprint: downloads, the stream
+     * cache, the catalog, and the art cache. The next catalog sync
+     * rebuilds the catalog and art from the server manifest.
+     */
+    fun deleteAllLocalMusic() {
+        downloads.deleteAll()
+        library.clearCatalog()
     }
 
     /**
@@ -259,7 +372,7 @@ class App : Application() {
                 }
             }
         }
-        if (needsRescan) rescanAndPublish()
+        if (needsRescan) syncCatalogAndDownloads(force = true)
     }
 
     private fun scheduleNowPlayingPublish() {

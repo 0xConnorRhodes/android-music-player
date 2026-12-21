@@ -1,9 +1,6 @@
 package com.connor.music_player.data
 
 import android.content.Context
-import android.net.Uri
-import android.provider.DocumentsContract
-import androidx.documentfile.provider.DocumentFile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -15,7 +12,7 @@ import org.json.JSONArray
 import java.io.File
 import java.security.MessageDigest
 
-/** Result of one scan, for the catalog publisher. */
+/** Result of one catalog sync, for the catalog publisher. */
 data class ScanResult(
     val tracks: List<Track>,
     val removedPaths: List<String>,
@@ -23,39 +20,26 @@ data class ScanResult(
 )
 
 /**
- * The music library index: scans the music folder the user picked with
- * the system folder picker (and nothing else - MediaStore is never
- * touched, and the app holds no storage permission), reads embedded
- * tags, and keeps the index in a JSON file so unchanged files are not
- * re-parsed.
+ * The music library index: the catalog is the music server's manifest,
+ * applied to a JSON index on disk so browsing works offline. Track
+ * identity is [Track.relPath]; the change-detection key is the
+ * manifest's sizeBytes + mtimeMs, so unchanged entries (and their
+ * ReplayGain values read off stored files, and their cached artwork)
+ * survive every sync untouched.
  *
- * Access is SAF end to end: the tree is enumerated with one
- * ContentResolver query per directory over the child-documents URI,
- * audio files are opened through their content URIs, and each track's
- * content URI is stored in the index for the player. Tag parsing
- * (JAudiotagger) needs a seekable java.io.File, so a changed file is
- * copied once through its content stream into a cache-dir temp file
- * and parsed from there; the temp file is deleted right after.
- *
- * Tag precedence: embedded tags are the index (they are near-universal
- * in this library). The album artist falls back to the artist, the
- * artist to the top folder name, the album to its folder name, and the
- * title to the file name - the folder structure is Connor's curation
- * and wins wherever a tag is absent. Track ordering within an album is
- * disc, then tag track number, then file name for the files whose tags
- * carry no number.
+ * Audio is never read from any user-picked or shared folder. Playback
+ * resolves to app-private storage first (a download, then the rolling
+ * stream cache) and streams from the server only when neither exists;
+ * see [DownloadStore] and the player's data sources.
  */
 class LibraryStore(private val context: Context) {
 
     private val _tracks = MutableStateFlow<List<Track>>(emptyList())
     val tracks: StateFlow<List<Track>> = _tracks
 
-    private val _scanning = MutableStateFlow(false)
-    val scanning: StateFlow<Boolean> = _scanning
-
     /** Opens when the initial index load attempt has finished; see
-     *  [awaitIndexLoaded]. A scan also opens it: a scan's track list
-     *  supersedes the persisted index. */
+     *  [awaitIndexLoaded]. A catalog apply also opens it: the applied
+     *  catalog supersedes the persisted index. */
     private val indexGate = LoadGate()
     val indexLoaded: StateFlow<Boolean> = indexGate.loaded
 
@@ -69,13 +53,17 @@ class LibraryStore(private val context: Context) {
     val pendingDeletes: StateFlow<List<PendingDelete>> = _pendingDeletes
     private val artDir: File get() = File(context.filesDir, "art").apply { mkdirs() }
 
+    /** Set once a catalog apply has run; the background initial load
+     *  must not overwrite an applied catalog with the stale index. */
+    @Volatile private var catalogApplied = false
+
     /** relPath -> firstSeenMs (see RecentlyAdded). Null until loaded;
      *  a null map at merge time means "no map on disk", which is the
      *  first-run seed signal, so load failure must stay null, not empty. */
     @Volatile private var firstSeen: Map<String, Long>? = null
     @Volatile private var firstSeenLoaded = false
 
-    /** The current firstSeen map, or empty before the first scan. */
+    /** The current firstSeen map, or empty before the first sync. */
     fun firstSeenMap(): Map<String, Long> = firstSeen ?: emptyMap()
 
     /** Recently Added membership for [tracks] (defaults to the index). */
@@ -95,7 +83,9 @@ class LibraryStore(private val context: Context) {
                 _pendingDeletes.value = loadPendingDeletes()
                 val pending = pendingDeletePaths()
                 loadIndex()?.let { loaded ->
-                    _tracks.value = loaded.filter { it.relPath !in pending }
+                    if (!catalogApplied) {
+                        _tracks.value = loaded.filter { it.relPath !in pending }
+                    }
                 }
             } finally {
                 indexGate.markLoaded()
@@ -172,219 +162,137 @@ class LibraryStore(private val context: Context) {
         _tracks.value.filter { it.albumArtist.equals(artist, ignoreCase = true) }
             .sortedWith(compareBy<Track>({ it.album.lowercase() }, { it.discNumber ?: 0 }).then(trackOrder))
 
-    /** One audio file found in the picked tree. */
-    private data class FoundDoc(
-        val relPath: String,
-        val uri: Uri,
-        val name: String,
-        val sizeBytes: Long,
-        val mtimeMs: Long,
-        val parentRel: String
-    )
-
-    suspend fun scan(root: DocumentFile): ScanResult = withContext(Dispatchers.IO) {
-        _scanning.value = true
-        try {
-            val treeUri = root.uri
-            val previous = _tracks.value.associateBy { it.relPath }
-            val found = mutableListOf<FoundDoc>()
-            val coverByDir = mutableMapOf<String, Uri>()
-            if (root.isDirectory && root.canRead()) {
-                walk(treeUri, DocumentsContract.getTreeDocumentId(treeUri), "", found, coverByDir)
+    /**
+     * Apply one server manifest as the catalog. Entries whose media
+     * (sizeBytes + mtimeMs) is unchanged carry over verbatim, so local
+     * reads (ReplayGain from a stored file) and cached art survive
+     * every sync. New and changed entries replace; manifest entries
+     * that vanished are dropped. Tracks with a delete in flight stay
+     * out of the index while their file is still on the phone; a
+     * pending mark whose track has left the manifest has fully
+     * propagated, so the mark is dropped.
+     */
+    suspend fun applyCatalog(tracks: List<Track>): ScanResult = withContext(Dispatchers.IO) {
+        val previous = _tracks.value.associateBy { it.relPath }
+        val pendingPaths = pendingDeletePaths()
+        val result = mutableListOf<Track>()
+        val changed = mutableListOf<String>()
+        for (new in tracks) {
+            if (new.relPath in pendingPaths) continue
+            val old = previous[new.relPath]
+            if (old != null && old.sizeBytes == new.sizeBytes && old.mtimeMs == new.mtimeMs) {
+                result.add(old)
+                continue
             }
-            // Tracks with a delete in flight stay out of the index
-            // while their file is still on the phone: the server-side
-            // deletion and the sync that removes the phone copy land
-            // later. A pending mark whose file is already gone has
-            // fully propagated, so the mark is dropped.
-            val pendingPaths = pendingDeletePaths()
-            if (pendingPaths.isNotEmpty()) {
-                val foundPaths = found.map { it.relPath }.toSet()
-                val stale = _pendingDeletes.value.filter {
-                    it.relPath !in foundPaths
-                }
-                if (stale.isNotEmpty()) {
-                    _pendingDeletes.value = _pendingDeletes.value - stale.toSet()
-                    persistPendingDeletes()
-                }
-                found.removeAll { it.relPath in pendingPaths }
-            }
-            val coverCache = mutableMapOf<String, String?>()
-            val result = mutableListOf<Track>()
-            val changed = mutableListOf<String>()
-            for (doc in found) {
-                val old = previous[doc.relPath]
-                // A v1-persisted entry has no content URI yet; it must
-                // be re-parsed once so the track becomes playable.
-                if (old != null && old.uri != null &&
-                    old.sizeBytes == doc.sizeBytes && old.mtimeMs == doc.mtimeMs
-                ) {
-                    result.add(old)
-                    continue
-                }
-                changed.add(doc.relPath)
-                val tags = readTags(doc)
-                val parentName = doc.parentRel.substringAfterLast('/')
-                val artistFolder = doc.relPath.split('/').firstOrNull() ?: ""
-                val artist = tags?.artist ?: artistFolder
-                val albumArtist = tags?.albumArtist ?: artist
-                val artworkPath = coverCache.getOrPut(doc.parentRel) {
-                    coverByDir[doc.parentRel]?.let { cacheStreamedArtwork(doc.parentRel, it) }
-                } ?: tags?.artwork?.let { bytes -> cacheArtwork(doc.relPath, bytes) }
-                result.add(
-                    Track(
-                        relPath = doc.relPath,
-                        title = tags?.title ?: doc.name.substringBeforeLast('.'),
-                        artist = artist,
-                        album = tags?.album ?: parentName,
-                        albumArtist = albumArtist,
-                        genre = tags?.genre,
-                        trackNumber = tags?.trackNumber,
-                        discNumber = tags?.discNumber,
-                        durationMs = tags?.durationMs ?: 0,
-                        sizeBytes = doc.sizeBytes,
-                        mtimeMs = doc.mtimeMs,
-                        artworkPath = artworkPath,
-                        replayGain = tags?.replayGain
-                            ?: com.connor.music_player.tags.ReplayGainTags(),
-                        uri = doc.uri.toString()
-                    )
+            changed.add(new.relPath)
+            result.add(
+                new.copy(
+                    artworkPath = new.artworkPath
+                        ?: old?.artworkPath?.takeIf { File(it).isFile },
+                    replayGain = if (new.replayGain.hasAny) new.replayGain
+                    else old?.replayGain?.takeIf { it.hasAny } ?: new.replayGain
                 )
-            }
-            val removed = previous.keys - result.map { it.relPath }.toSet()
-            val sorted = result.sortedWith(
-                compareBy<Track>({ it.albumArtist.lowercase() }, { it.album.lowercase() }).then(trackOrder)
             )
-            _tracks.value = sorted
-            indexGate.markLoaded()
-            persistIndex(sorted)
-            // firstSeen merge, inside the rescan: new tracks stamped
-            // now, existing stamps kept, removed tracks dropped. The
-            // merged map persists alongside the index (its own file,
-            // same write-then-rename discipline).
-            val merged = RecentlyAdded.mergeFirstSeen(
-                ensureFirstSeenLoaded(), sorted, System.currentTimeMillis()
-            )
-            if (merged != firstSeen) {
-                firstSeen = merged
-                persistFirstSeen(merged)
-            }
-            ScanResult(sorted, removed.sorted(), changed)
-        } finally {
-            _scanning.value = false
         }
-    }
-
-    /**
-     * Recursive enumeration of the picked tree: one query per directory
-     * over its child-documents URI returns every child's id, name,
-     * type, size, and mtime at once (DocumentFile would re-query per
-     * property per file). Hidden (dot) entries are skipped, as are
-     * non-audio files; cover images are remembered per directory.
-     */
-    private fun walk(
-        treeUri: Uri,
-        parentDocId: String,
-        parentRel: String,
-        found: MutableList<FoundDoc>,
-        coverByDir: MutableMap<String, Uri>
-    ) {
-        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
-        val projection = arrayOf(
-            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-            DocumentsContract.Document.COLUMN_MIME_TYPE,
-            DocumentsContract.Document.COLUMN_SIZE,
-            DocumentsContract.Document.COLUMN_LAST_MODIFIED
+        val removed = previous.keys - result.map { it.relPath }.toSet()
+        // A pending mark whose track has left the manifest has fully
+        // propagated (the deletion landed server-side), so the mark is
+        // dropped. The old scan dropped these the same way.
+        val newPaths = tracks.map { it.relPath }.toSet()
+        val staleMarks = _pendingDeletes.value.filter { it.relPath !in newPaths }
+        if (staleMarks.isNotEmpty()) {
+            _pendingDeletes.value = _pendingDeletes.value - staleMarks.toSet()
+            persistPendingDeletes()
+        }
+        val sorted = result.sortedWith(
+            compareBy<Track>({ it.albumArtist.lowercase() }, { it.album.lowercase() }).then(trackOrder)
         )
-        val cursor = runCatching {
-            context.contentResolver.query(childrenUri, projection, null, null, null)
-        }.getOrNull() ?: return
-        cursor.use {
-            while (it.moveToNext()) {
-                val docId = it.getString(0) ?: continue
-                val name = it.getString(1) ?: continue
-                if (name.startsWith(".")) continue
-                val mime = it.getString(2)
-                val rel = if (parentRel.isEmpty()) name else "$parentRel/$name"
-                if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
-                    walk(treeUri, docId, rel, found, coverByDir)
-                } else if (name.lowercase() in COVER_NAMES) {
-                    if (!coverByDir.containsKey(parentRel)) {
-                        coverByDir[parentRel] =
-                            DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
-                    }
-                } else if (name.substringAfterLast('.', "").lowercase() in AUDIO_EXTENSIONS) {
-                    found.add(
-                        FoundDoc(
-                            relPath = rel,
-                            uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId),
-                            name = name,
-                            sizeBytes = if (it.isNull(3)) 0 else it.getLong(3),
-                            mtimeMs = if (it.isNull(4)) 0 else it.getLong(4),
-                            parentRel = parentRel
-                        )
-                    )
-                }
-            }
+        catalogApplied = true
+        _tracks.value = sorted
+        indexGate.markLoaded()
+        persistIndex(sorted)
+        // firstSeen merge, inside the apply: new tracks stamped
+        // now, existing stamps kept, removed tracks dropped. The
+        // merged map persists alongside the index (its own file,
+        // same write-then-rename discipline).
+        val merged = RecentlyAdded.mergeFirstSeen(
+            ensureFirstSeenLoaded(), sorted, System.currentTimeMillis()
+        )
+        if (merged != firstSeen) {
+            firstSeen = merged
+            persistFirstSeen(merged)
         }
+        ScanResult(sorted, removed.sorted(), changed.sorted())
     }
 
     /**
-     * Parse one file's tags. JAudiotagger reads a seekable File, so the
-     * content is copied through its URI stream into a temp file first
-     * (the audiobook player reads its metadata the same way, off file
-     * descriptors); the temp file keeps the real extension because the
-     * parser dispatches on it.
+     * Read ReplayGain tags off a stored (downloaded, or stream-cached)
+     * file and write them into the track's catalog entry. The file on
+     * disk is the ground truth for these tags, so this replaces any
+     * manifest-provided values.
      */
-    private fun readTags(doc: FoundDoc): com.connor.music_player.tags.FileTags? {
-        val ext = doc.name.substringAfterLast('.', "bin")
-        val tmp = runCatching {
-            File.createTempFile("tagscan-", ".$ext", context.cacheDir)
-        }.getOrNull() ?: return null
-        return try {
-            val copied = context.contentResolver.openInputStream(doc.uri)?.use { input ->
-                tmp.outputStream().use { input.copyTo(it) }
-                true
-            } ?: false
-            if (!copied) null
-            else runCatching { com.connor.music_player.tags.TagReader.read(tmp) }.getOrNull()
-        } catch (_: Exception) {
-            null
-        } finally {
-            tmp.delete()
-        }
+    fun applyReplayGainFromFile(relPath: String, file: File) {
+        val tags = runCatching {
+            com.connor.music_player.tags.TagReader.read(file)
+        }.getOrNull() ?: return
+        val rg = tags.replayGain
+        if (!rg.hasAny) return
+        updateReplayGain(relPath, rg)
     }
 
-    /** Copy a cover file out of the tree into the app-private art cache. */
-    private fun cacheStreamedArtwork(dirRel: String, coverUri: Uri): String? {
-        return try {
-            val digest = MessageDigest.getInstance("SHA-256")
-                .digest("cover:$dirRel".toByteArray()).joinToString("") { "%02x".format(it) }
-            val out = File(artDir, "cover-$digest.jpg")
-            val ok = context.contentResolver.openInputStream(coverUri)?.use { input ->
-                out.outputStream().use { input.copyTo(it) }
-                true
-            } ?: false
-            if (ok && out.length() > 0) out.absolutePath else null
-        } catch (_: Exception) {
-            null
-        }
+    /** Write ReplayGain tags into one track's catalog entry and
+     *  persist when anything changed. */
+    fun updateReplayGain(relPath: String, rg: com.connor.music_player.tags.ReplayGainTags) {
+        val current = _tracks.value
+        val index = current.indexOfFirst { it.relPath == relPath }
+        if (index < 0) return
+        val t = current[index]
+        if (t.replayGain == rg) return
+        val updated = current.toMutableList().apply { set(index, t.copy(replayGain = rg)) }
+        _tracks.value = updated
+        persistIndex(updated)
     }
 
-    private fun cacheArtwork(relPath: String, bytes: ByteArray): String? {
+    /** Art cache file for one track's folder (all tracks in the same
+     *  folder share the cover file the server serves for them). */
+    fun artFileFor(relPath: String): File {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest("cover:${folderOf(relPath)}".toByteArray())
+            .joinToString("") { "%02x".format(it) }
+        return File(artDir, "cover-$digest.jpg")
+    }
+
+    /** True when the art cache already holds this track's folder cover. */
+    fun hasCachedArt(relPath: String): Boolean = artFileFor(relPath).isFile
+
+    /** Store fetched art bytes for a track's folder; returns the cache
+     *  path, or null when the fetch produced nothing. */
+    fun cacheArt(relPath: String, bytes: ByteArray): String? {
+        if (bytes.isEmpty()) return null
         return try {
-            val digest = MessageDigest.getInstance("SHA-256")
-                .digest(relPath.toByteArray()).joinToString("") { "%02x".format(it) }
-            val out = File(artDir, "$digest.jpg")
-            if (!out.exists() || out.length() != bytes.size.toLong()) {
-                out.writeBytes(bytes)
-            }
+            val out = artFileFor(relPath)
+            if (!out.isFile || out.length() != bytes.size.toLong()) out.writeBytes(bytes)
             out.absolutePath
         } catch (_: Exception) {
             null
         }
     }
+
+    /**
+     * Wipe the catalog: the index, the art cache, and the live track
+     * list. The next catalog sync rebuilds all of it from the server
+     * manifest. (Downloads and the stream cache are separate stores;
+     * delete-all clears those alongside.)
+     */
+    fun clearCatalog() {
+        catalogApplied = false
+        _tracks.value = emptyList()
+        indexFile.delete()
+        File(artDir.parentFile ?: return, "art").deleteRecursively()
+        artDir.mkdirs()
+    }
+
+    private fun folderOf(relPath: String): String = relPath.substringBeforeLast('/')
 
     private fun loadIndex(): List<Track>? {
         return try {
@@ -475,9 +383,6 @@ class LibraryStore(private val context: Context) {
     }
 
     companion object {
-        private val AUDIO_EXTENSIONS = setOf("flac", "mp3", "m4a", "aac", "ogg", "wav", "aiff", "aif")
-        private val COVER_NAMES = setOf("cover.jpg", "cover.png", "cover.jpeg", "folder.jpg", "folder.png")
-
         /** Disc, then tag track number, then file name (for untagged numbers). */
         val trackOrder: Comparator<Track> =
             compareBy<Track> { it.discNumber ?: 0 }

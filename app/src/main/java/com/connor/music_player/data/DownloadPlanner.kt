@@ -1,11 +1,44 @@
 package com.connor.music_player.data
 
+import com.connor.music_player.tags.ReplayGainTags
+
 /** Pure download planning: pins, low-storage variants, library changes. */
 data class ManifestTrack(
     val relPath: String, val sizeBytes: Long, val mtimeMs: Long,
     val variant: Variant? = null,
     val album: String = "", val playlists: Set<String> = emptySet(),
-)
+    val title: String = "",
+    val artist: String = "",
+    val albumArtist: String = "",
+    val genre: String? = null,
+    val trackNumber: Int? = null,
+    val discNumber: Int? = null,
+    val durationMs: Long = 0,
+    val replayGain: ReplayGainTags = ReplayGainTags(),
+) {
+    /** True when the manifest carried at least one ReplayGain value. */
+    val hasReplayGain: Boolean
+        get() = replayGain.hasAny
+
+    /** The catalog entry for this manifest row. [artworkPath] is the
+     *  app-private art cache file the sync resolved for the track's
+     *  folder (or embedded art). */
+    fun toTrack(artworkPath: String?): Track = Track(
+        relPath = relPath,
+        title = title.ifBlank { relPath.substringAfterLast('/').substringBeforeLast('.') },
+        artist = artist.ifBlank { albumArtist.ifBlank { relPath.substringBefore('/').ifBlank { relPath } } },
+        album = album.ifBlank { relPath.substringBeforeLast('/').substringAfterLast('/') },
+        albumArtist = albumArtist.ifBlank { artist },
+        genre = genre,
+        trackNumber = trackNumber,
+        discNumber = discNumber,
+        durationMs = durationMs,
+        sizeBytes = sizeBytes,
+        mtimeMs = mtimeMs,
+        artworkPath = artworkPath,
+        replayGain = replayGain
+    )
+}
 data class Variant(val relPath: String, val sizeBytes: Long, val mtimeMs: Long)
 data class LocalDownload(val relPath: String, val sizeBytes: Long, val mtimeMs: Long, val isVariant: Boolean)
 data class Plan(

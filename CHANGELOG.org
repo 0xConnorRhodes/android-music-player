@@ -1,3 +1,31 @@
+* The folder is gone: the catalog is the server manifest (v39)
+
+The app no longer scans a folder on the phone. The catalog is the
+music server's manifest, fetched over the token-authenticated app API
+and cached in app-private storage for offline browsing, with album
+art cached alongside it. The folder picker, the red folder banner,
+and the folder section in Settings are removed. A folder picked by an
+older version is simply ignored: nothing reads it and nothing asks
+about it.
+
+A fresh install with no server configured opens on a setup screen
+that points at Settings, where the server address and token are
+entered or imported and checked with Test connection. No error banner
+for an unconfigured install. With a server configured, the catalog
+syncs on app open (and every six hours in the background), downloads
+follow the plan, and playlists and now-playing keep syncing through
+CouchDB exactly as before.
+
+Playback resolves per track: the download first, then the rolling
+stream cache (a streamed file is cached as it plays, and promoted
+to the cache only once the whole file arrived, so an interrupted
+stream can never read as cached), then the server stream, which
+supports Range. ReplayGain tags are read from stored files: a
+download reads them at download time, a cached stream at cache time,
+and a manifest-provided value applies when the server declares one.
+Delete-all clears downloads, the stream cache, the catalog, and the
+art cache; the next sync rebuilds all of it from the manifest.
+
 * Settings import applies the music server URL and token
 
 A settings bundle could declare the music server URL and token, and

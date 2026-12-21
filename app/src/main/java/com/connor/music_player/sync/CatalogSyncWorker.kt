@@ -12,12 +12,12 @@ import com.connor.music_player.App
 import java.util.concurrent.TimeUnit
 
 /**
- * Periodic safety net for the catalog: every 6 hours on an unmetered-
- * or-any connection, rescan the music folder and republish the catalog
- * + playlists (publish is a no-op diff when nothing changed). The main
- * publish triggers are app open, rescan, and connectivity regain; this
- * worker covers a library that changed while the app stayed closed
- * (Podcasts' periodic sync shape).
+ * Periodic safety net for the catalog: every 6 hours on any
+ * connection, re-fetch the server manifest, apply the catalog, and
+ * bring downloads in line (the publish is a no-op diff when nothing
+ * changed). The main sync triggers are app open and Settings; this
+ * worker covers a server library that changed while the app stayed
+ * closed (Podcasts' periodic sync shape).
  */
 class CatalogSyncWorker(
     context: Context,
@@ -26,7 +26,7 @@ class CatalogSyncWorker(
 
     override suspend fun doWork(): Result {
         return try {
-            App.get().rescanAndPublish()
+            App.get().syncCatalogAndDownloads(force = true)
             Result.success()
         } catch (t: Throwable) {
             Result.retry()

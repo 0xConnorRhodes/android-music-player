@@ -155,11 +155,6 @@ dependencies {
     // jvm variant via Gradle module metadata.
     implementation("com.github.android-password-store:sublime-fuzzy:2.3.4")
 
-    // SAF folder access: the library lives behind a user-picked document
-    // tree (ACTION_OPEN_DOCUMENT_TREE), with a persisted read grant - the
-    // audiobook player pattern.
-    implementation("androidx.documentfile:documentfile:1.0.1")
-
     testImplementation("junit:junit:4.13.2")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     testImplementation("org.robolectric:robolectric:4.14.1")

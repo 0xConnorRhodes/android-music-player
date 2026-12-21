@@ -70,6 +70,10 @@ class PlayerConnection(
     private val settings: SettingsStore,
     private val queueStore: QueueStore,
     private val trackFor: (String) -> Track?,
+    /** What the player opens for a track: the download file, the
+     *  stream-cache file, or the server stream URL. Null when the
+     *  track is stored nowhere and no server is configured. */
+    private val resolveUri: (Track) -> android.net.Uri?,
     private val onNowPlayingChanged: () -> Unit
 ) {
     private val _controller = MutableStateFlow<MediaController?>(null)
@@ -181,11 +185,11 @@ class PlayerConnection(
     }
 
     private fun mediaItem(track: Track): MediaItem? {
-        // Playback opens the file through its SAF content URI (the
-        // persisted tree grant covers the service); a track carried
-        // over from a v1 index has no URI until the next scan and is
-        // skipped by the mapNotNull callers until then.
-        val uri = track.uri?.let { Uri.parse(it) } ?: return null
+        // Playback resolves to app-private storage first (download,
+        // then stream cache) and streams from the server only when
+        // neither exists; a track with no source anywhere is skipped
+        // by the mapNotNull callers.
+        val uri = resolveUri(track) ?: return null
         val metadata = MediaMetadata.Builder()
             .setTitle(track.title)
             .setArtist(track.artist)

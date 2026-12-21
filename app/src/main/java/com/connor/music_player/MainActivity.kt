@@ -1,13 +1,11 @@
 package com.connor.music_player
 
 import android.Manifest
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -22,9 +20,11 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -59,10 +60,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import androidx.documentfile.provider.DocumentFile
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -131,8 +130,6 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun AppNav() {
     val app = App.get()
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val nav = rememberNavController()
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     // A settings bundle opened from outside pushes Settings to the top
@@ -145,26 +142,6 @@ private fun AppNav() {
         }
     }
     val pullState = rememberPullToSearchState(onTrigger = { searchOpen = true })
-
-    // The library folder picker (audiobook player pattern): the system
-    // picker opens, the chosen tree's read grant is persisted, and the
-    // library rescans. Used by the first-run prompt in MainScreen and
-    // by Settings' Change folder button.
-    val pickFolderLauncher =
-        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-            if (uri != null) {
-                runCatching {
-                    context.contentResolver.takePersistableUriPermission(
-                        uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
-                    )
-                }
-                val name = runCatching { DocumentFile.fromTreeUri(context, uri)?.name }
-                    .getOrNull()?.ifBlank { null } ?: "Music folder"
-                app.settings.setMusicRoot(uri.toString(), name)
-                scope.launch { app.rescanAndPublish() }
-            }
-        }
-    val onPickFolder: () -> Unit = { pickFolderLauncher.launch(null) }
 
     // The player is NOT a nav destination: it is an overlay drawn on top
     // of the current screen (Podcasts architecture), so the swipe-down
@@ -205,8 +182,7 @@ private fun AppNav() {
                     NavRoutes(
                         nav,
                         pullState,
-                        onOpenSettings = { nav.navigate("settings") },
-                        onPickFolder = onPickFolder
+                        onOpenSettings = { nav.navigate("settings") }
                     )
                 }
                 PullSearchPill(
@@ -283,8 +259,7 @@ private fun PlayerOverlayHost(
 private fun NavRoutes(
     nav: NavHostController,
     pullState: PullToSearchState,
-    onOpenSettings: () -> Unit,
-    onPickFolder: () -> Unit
+    onOpenSettings: () -> Unit
 ) {
     NavHost(
         navController = nav,
@@ -298,7 +273,6 @@ private fun NavRoutes(
             MainScreen(
                 pullState = pullState,
                 onOpenSettings = onOpenSettings,
-                onPickFolder = onPickFolder,
                 onOpenPlaylist = { id -> nav.navigate("playlist/$id") },
                 onOpenAlbum = { artist, album ->
                     nav.navigate("album/${Uri.encode(artist)}/${Uri.encode(album)}")
@@ -338,7 +312,6 @@ private fun NavRoutes(
         composable("settings?importUri={importUri}") { entry ->
             SettingsScreen(
                 onBack = { nav.popBackStack() },
-                onPickFolder = onPickFolder,
                 pendingImportUri = entry.arguments?.getString("importUri"),
             )
         }
@@ -355,13 +328,11 @@ private data class TabDef(
 private fun MainScreen(
     pullState: PullToSearchState,
     onOpenSettings: () -> Unit,
-    onPickFolder: () -> Unit,
     onOpenPlaylist: (String) -> Unit,
     onOpenAlbum: (String, String) -> Unit,
     onOpenArtist: (String) -> Unit
 ) {
     val app = App.get()
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val tabs = listOf(
@@ -380,14 +351,24 @@ private fun MainScreen(
             if (tab != page) tab = page
         }
     }
-    // No picked folder, or the persisted grant for it is gone: the
-    // player can read nothing. The banner is also the v1-upgrade
-    // prompt - a path from the all-files era cannot become a SAF
-    // grant, so the pick has to happen once here.
-    val rootUri by app.settings.musicRootUri.collectAsState()
-    val folderGrantOk = rootUri != null && context.contentResolver.persistedUriPermissions.any {
-        it.uri.toString() == rootUri && it.isReadPermission
+    // First run (or cleared settings): no music server configured yet.
+    // The whole screen is the setup prompt - open Settings, enter or
+    // import the server address and token, use that section's Test
+    // connection. No error banner: nothing has failed, nothing was
+    // asked of the server yet. Saving the settings makes this gate
+    // reactive-disappear and kicks the first catalog sync.
+    val serverUrl by app.settings.serverUrl.collectAsState()
+    val serverToken by app.settings.serverToken.collectAsState()
+    val serverConfigured = serverUrl.isNotBlank() && serverToken.isNotBlank()
+    LaunchedEffect(serverConfigured) {
+        if (serverConfigured) {
+            scope.launch { app.syncCatalogAndDownloads() }
+        }
     }
+    ServerGate(
+        configured = serverConfigured,
+        onOpenSettings = onOpenSettings
+    ) {
     // Remote commands now arrive as launcher-fired intents into
     // .remote.RemoteCommandActivity, which runs in the foreground; the
     // app itself never needs the system full-screen-intent permission
@@ -428,24 +409,6 @@ private fun MainScreen(
         }
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
-            if (!folderGrantOk) {
-                Surface(
-                    color = MaterialTheme.colorScheme.errorContainer,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(onClick = onPickFolder)
-                ) {
-                    Text(
-                        if (rootUri == null) {
-                            "Tap to choose the music folder the player may read."
-                        } else {
-                            "Access to the music folder was lost. Tap to choose it again."
-                        },
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                }
-            }
             val deleteError by app.deleteError.collectAsState()
             if (deleteError != null) {
                 Surface(
@@ -481,6 +444,64 @@ private fun MainScreen(
                     )
                 }
             }
+        }
+    }
+    }
+}
+
+/**
+ * The first-run gate: an unconfigured install shows the server setup
+ * prompt as the whole screen; a configured install shows the library.
+ * Pure, so both first-run states are testable without the app graph.
+ */
+@Composable
+fun ServerGate(
+    configured: Boolean,
+    onOpenSettings: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    if (configured) content() else ServerSetup(onOpenSettings)
+}
+
+/**
+ * First-run server setup: the whole main screen until a music server
+ * is configured. Points at Settings, where the server address and
+ * token are entered or imported and checked with Test connection.
+ * Pure presentation, so the unconfigured/configured states are
+ * testable without the app graph.
+ */
+@Composable
+fun ServerSetup(onOpenSettings: () -> Unit) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .padding(horizontal = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Spacer(Modifier.height(96.dp))
+        Icon(
+            Icons.Filled.MusicNote,
+            contentDescription = null,
+            modifier = Modifier.height(64.dp),
+            tint = MaterialTheme.colorScheme.primary
+        )
+        Spacer(Modifier.height(24.dp))
+        Text(
+            "Welcome to Music",
+            style = MaterialTheme.typography.headlineSmall
+        )
+        Spacer(Modifier.height(12.dp))
+        Text(
+            "This player reads your music from your music server. " +
+                "Open Settings and enter - or import - the server " +
+                "address and its token, then use Test connection in the " +
+                "Music server section to check them.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(24.dp))
+        Button(onClick = onOpenSettings) {
+            Text("Open Settings")
         }
     }
 }

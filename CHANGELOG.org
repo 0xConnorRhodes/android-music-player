@@ -1,4 +1,4 @@
-* Downloads, streaming, and low-storage variants
+* Downloads, streaming, and low-storage variants (v38)
 
 Settings gains music server and downloads sections with test connection, download badges and a Downloaded only filter show per-track state.
 

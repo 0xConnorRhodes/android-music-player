@@ -16,6 +16,7 @@ import com.connor.music_player.data.PlaylistStore
 import com.connor.music_player.data.QueueStore
 import com.connor.music_player.data.SettingsStore
 import com.connor.music_player.player.PlayerConnection
+import com.connor.music_player.telemetry.Telemetry
 import com.connor.music_player.sync.CatalogSyncWorker
 import com.connor.music_player.sync.CouchApi
 import com.connor.music_player.sync.SyncConfig
@@ -48,6 +49,8 @@ class App : Application() {
     val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     lateinit var settings: SettingsStore
+        private set
+    lateinit var telemetry: Telemetry
         private set
     lateinit var library: LibraryStore
         private set
@@ -121,6 +124,22 @@ class App : Application() {
             java.util.logging.Level.OFF
 
         settings = SettingsStore(this)
+        telemetry = Telemetry(this) { settings.diagnosticsEnabled.value }
+        installCrashHandler()
+        telemetry.event(
+            "app_start",
+            mapOf(
+                "appVersion" to BuildConfig.VERSION_NAME,
+                "appVersionCode" to BuildConfig.VERSION_CODE,
+                "androidRelease" to (android.os.Build.VERSION.RELEASE ?: ""),
+                "sdkInt" to android.os.Build.VERSION.SDK_INT,
+                "manufacturer" to (android.os.Build.MANUFACTURER ?: ""),
+                "model" to (android.os.Build.MODEL ?: ""),
+                "serverConfigured" to settings.serverConfigured(),
+                "syncConfigured" to settings.syncConfigured(),
+            ),
+        )
+        maybeForceTestCrash()
         library = LibraryStore(this)
         playlists = PlaylistStore(this)
         queue = QueueStore(this)
@@ -215,6 +234,7 @@ class App : Application() {
             val inner = SystemClock.elapsedRealtime()
             if (!force && inner - lastCatalogSyncElapsedMs < 15_000) return
             _catalogSyncing.value = true
+            telemetry.event("catalog_sync_start", mapOf("force" to force))
             try {
                 val client = MusicServerClient(
                     settings.serverUrl.value, settings.serverToken.value
@@ -243,6 +263,11 @@ class App : Application() {
                 sync.publishCatalog(scan, rootLabel = "server " + settings.serverUrl.value)
                 sync.syncPlaylists()
                 lastCatalogSyncElapsedMs = SystemClock.elapsedRealtime()
+                telemetry.event(
+                    "catalog_sync_ok",
+                    mapOf("tracks" to scan.tracks.size),
+                )
+                telemetry.event("downloads_sync_start")
                 DownloadEngine.syncDownloads(
                     context = this,
                     client = client,
@@ -256,6 +281,14 @@ class App : Application() {
                 // stays authoritative for browsing; the next trigger
                 // retries. The raw error is in logcat.
                 android.util.Log.w("MusicPlayer", "catalog sync failed", e)
+                telemetry.event(
+                    "catalog_sync_failed",
+                    mapOf(
+                        "exception" to e.javaClass.name,
+                        "message" to (e.message ?: ""),
+                        "stack" to e.stackTraceToString(),
+                    ),
+                )
             } finally {
                 _catalogSyncing.value = false
             }
@@ -375,7 +408,44 @@ class App : Application() {
         if (needsRescan) syncCatalogAndDownloads(force = true)
     }
 
+    /** Crash capture, Movie Player / Podcasts shape: while diagnostics
+     *  are on, the crash record is written synchronously before the
+     *  previous handler runs, so a crash that kills the app still
+     *  leaves last_crash.json behind. While off, Telemetry.reportCrash
+     *  writes nothing and this handler changes nothing. */
+    private fun installCrashHandler() {
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            runCatching { telemetry.reportCrash(thread, throwable) }
+            previous?.uncaughtException(thread, throwable)
+        }
+    }
+
+    /** Debug builds only, the e2e-marker pattern: a force_test_crash
+     *  file in the app's files directory makes the next launch throw
+     *  once (the marker is deleted first), so the diagnostics crash
+     *  capture can be verified on a device or emulator. Release builds
+     *  ignore the marker entirely. */
+    private fun maybeForceTestCrash() {
+        if (!BuildConfig.DEBUG) return
+        val marker = java.io.File(filesDir, "force_test_crash")
+        if (marker.isFile) {
+            marker.delete()
+            throw RuntimeException("test crash for diagnostics verification")
+        }
+    }
+
     private fun scheduleNowPlayingPublish() {
+        player.nowPlaying.value?.let { np ->
+            telemetry.event(
+                "playback",
+                mapOf(
+                    "title" to np.title,
+                    "artist" to np.artist,
+                    "isPlaying" to np.isPlaying,
+                ),
+            )
+        }
         nowPlayingPublishJob?.cancel()
         nowPlayingPublishJob = applicationScope.launch {
             delay(1_000)

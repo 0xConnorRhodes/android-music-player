@@ -351,6 +351,34 @@ fun SettingsScreen(
             }
 
             Spacer(Modifier.height(16.dp))
+            SettingHeading("Local diagnostics")
+            SettingNote(
+                "Append app events and crash records to a file in the " +
+                    "app's own storage, so a problem away from a computer " +
+                    "still leaves a record you can send. Nothing leaves " +
+                    "the device. Off by default."
+            )
+            val diagnosticsOn by app.settings.diagnosticsEnabled.collectAsState()
+            Row(verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().clickable {
+                    app.settings.setDiagnosticsEnabled(!diagnosticsOn)
+                }) {
+                Text("Enable diagnostics", Modifier.weight(1f))
+                Switch(checked = diagnosticsOn,
+                    onCheckedChange = { app.settings.setDiagnosticsEnabled(it) })
+            }
+            if (diagnosticsOn) {
+                Text(
+                    "Diagnostics file: " +
+                        java.io.File(app.telemetry.diagnosticsDir, "telemetry/events.jsonl").path +
+                        " (crashes: " +
+                        java.io.File(app.telemetry.diagnosticsDir, "last_crash.json").path + ")",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Spacer(Modifier.height(16.dp))
             SettingHeading("Library")
             SettingNote(
                 "The catalog is your music server's manifest, cached on " +

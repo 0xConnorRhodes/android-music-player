@@ -1,3 +1,14 @@
+* Local diagnostics setting
+
+Settings gains a Local diagnostics section with a toggle that is off
+by default. When it is on, the app appends timestamped events about
+app start, catalog sync, downloads, and playback to a diagnostics
+file in the app's external files folder, and a crash writes its full
+stack trace to a crash file in the same folder before the app closes.
+Both files can be read and sent from a file manager without root.
+When the toggle is off, nothing is written and the crash handler
+changes nothing. Nothing is sent anywhere by the app.
+
 * The folder is gone: the catalog is the server manifest (v41)
 
 The app no longer scans a folder on the phone. The catalog is the

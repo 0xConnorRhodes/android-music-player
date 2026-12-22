@@ -136,6 +136,18 @@ class SettingsStore(context: Context, cipher: SecretCipher = KeystoreCipher()) {
         prefs.edit { putString("serverToken", cipher.encrypt(token)) }
     }
 
+    // --- Diagnostics logging (local-only telemetry) ---
+
+    /** Gates everything the telemetry/logging code writes to disk
+     *  (Telemetry). Default OFF; while off, no diagnostics file is
+     *  written and the crash handler changes nothing. */
+    private val _diagnosticsEnabled = MutableStateFlow(prefs.getBoolean(KEY_DIAGNOSTICS, false))
+    val diagnosticsEnabled: StateFlow<Boolean> = _diagnosticsEnabled
+    fun setDiagnosticsEnabled(enabled: Boolean) {
+        _diagnosticsEnabled.value = enabled
+        prefs.edit { putBoolean(KEY_DIAGNOSTICS, enabled) }
+    }
+
     var downloadEverything: Boolean
         get() = prefs.getBoolean("downloadEverything", false)
         set(v) { prefs.edit { putBoolean("downloadEverything", v) } }
@@ -155,6 +167,7 @@ class SettingsStore(context: Context, cipher: SecretCipher = KeystoreCipher()) {
         private const val KEY_PREAMP_WITH = "preampWithDb"
         private const val KEY_PREAMP_WITHOUT = "preampWithoutDb"
         private const val KEY_DEVICE_NAME = "deviceName"
+        private const val KEY_DIAGNOSTICS = "diagnosticsEnabled"
         const val DEFAULT_SYNC_DB = "infra-music_player"
         private const val KEY_COUCH_URL = "couchUrl"
         private const val KEY_COUCH_DB = "couchDbName"

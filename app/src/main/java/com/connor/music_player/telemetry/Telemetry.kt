@@ -15,7 +15,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.security.SecureRandom
-import java.time.Instant
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -76,7 +79,7 @@ class Telemetry(
             PendingEvent(
                 type = type,
                 payload = if (payload.isEmpty()) emptyMap() else HashMap(payload),
-                ts = Instant.now().toString(),
+                ts = nowIso(),
             ),
         )
         wake.trySend(Unit)
@@ -96,7 +99,7 @@ class Telemetry(
                 put("manufacturer", Build.MANUFACTURER ?: "")
                 put("model", Build.MODEL ?: "")
             }
-            val doc = baseDoc("crash", Instant.now().toString(), payload)
+            val doc = baseDoc("crash", nowIso(), payload)
             runCatching {
                 val f = File(diagnosticsDir, CRASH_FILE)
                 f.parentFile?.mkdirs()
@@ -158,6 +161,14 @@ class Telemetry(
             }
         }
         return o
+    }
+
+    /** ISO-8601 UTC timestamp. java.time is API 26+, and this app runs
+     *  on API 24, so the timestamp is built from java.util.Date. */
+    private fun nowIso(): String {
+        val fmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
+        fmt.timeZone = TimeZone.getTimeZone("UTC")
+        return fmt.format(Date())
     }
 
     private fun newId(): String {

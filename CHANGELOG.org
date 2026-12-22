@@ -1,4 +1,4 @@
-* The folder is gone: the catalog is the server manifest
+* The folder is gone: the catalog is the server manifest (v41)
 
 The app no longer scans a folder on the phone. The catalog is the
 music server's manifest, fetched over the token-authenticated app API

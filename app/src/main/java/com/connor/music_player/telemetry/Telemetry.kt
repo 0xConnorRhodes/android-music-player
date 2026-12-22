@@ -104,7 +104,7 @@ class Telemetry(
                 val f = File(diagnosticsDir, CRASH_FILE)
                 f.parentFile?.mkdirs()
                 f.writeText(doc.toString())
-            }
+            }.onFailure { Log.e(TAG, "crash write failed", it) }
         }
         Log.e(TAG, "crash on ${thread.name}: $throwable")
     }

@@ -209,4 +209,80 @@ class DeleteFromLibraryTest {
         val e = engine(online = { true })
         assertFalse(runBlocking { e.requestLibraryDelete("req-1", pending) })
     }
+
+    // --- The API 24 crash (2026-12-22) -------------------------------------
+    //
+    // Models.nowIso() built its timestamp with java.time, which is
+    // API 26+. This app's minSdk is 24 and it has no core library
+    // desugaring, so on API 24/25 every call threw
+    // NoClassDefFoundError. The delete path stamps the request doc
+    // and every playlist edit through nowIso, and the playlist strip
+    // in App.requestLibraryDelete is not wrapped in a catch, so
+    // deleting a song that was in a playlist crashed the app. The
+    // unit suite never caught it because its Robolectric tests run
+    // at SDK 35, where java.time exists. The scan below is the
+    // deterministic guard: no main source may reference java.time
+    // classes at all.
+
+    @Test
+    fun noJavaTimeAnywhereInMainSources() {
+        val root = listOf(java.io.File("src/main"), java.io.File("app/src/main"))
+            .first { it.exists() }
+        val files = root.walkTopDown()
+            .filter { it.isFile && it.extension in setOf("kt", "java") }
+            .toList()
+        assertTrue("source scan found nothing; the layout changed", files.size > 20)
+        for (file in files) {
+            val text = file.readText()
+            assertTrue(
+                "$file references java.time classes: API 26+ code in an API 24 app",
+                !text.contains("java.time.") && !text.contains("import java.time")
+            )
+        }
+    }
+
+    @Test
+    fun nowIsoProducesUtcIso8601() {
+        val stamp = com.connor.music_player.data.nowIso()
+        assertTrue(stamp.endsWith("Z"))
+        val fmt = java.text.SimpleDateFormat(
+            "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US)
+        fmt.timeZone = java.util.TimeZone.getTimeZone("UTC")
+        assertTrue(fmt.parse(stamp) != null)
+    }
+
+    /** The delete sequence the UI drives after the request is filed,
+     *  for a track that is in a playlist and is the current track in
+     *  the queue: hide in the library, strip from playlists, remove
+     *  from the queue. Every step must complete. */
+    @Test
+    fun deleteSequenceForPlaylistAndCurrentTrackCompletes() {
+        val song = track("Artist/Album/01 - Song.flac", "Song")
+        val other = track("Artist/Album/02 - Other.flac", "Other")
+        seedIndex(listOf(song, other))
+        val library = LibraryStore(context())
+        runBlocking { assertTrue(library.awaitIndexLoaded()) }
+
+        val playlists = PlaylistStore(context())
+        val list = playlists.create("Mix")
+        playlists.addTrack(list.id, song.relPath)
+        playlists.addTrack(list.id, other.relPath)
+
+        val queue = QueueStore(context())
+        queue.setQueue(listOf(song.relPath, other.relPath), 0,
+            com.connor.music_player.data.QueueContext(
+                com.connor.music_player.data.QueueContextType.ALL_TRACKS, "All"))
+
+        // App.requestLibraryDelete's local sequence, in its order.
+        library.markDeletePending(
+            PendingDelete("req-9", song.relPath, "Song", "Artist", "Album"))
+        playlists.removeTrackEverywhere(song.relPath)
+        assertTrue(queue.removeAllOccurrences(song.relPath))
+
+        assertNull(library.track(song.relPath))
+        assertEquals(listOf(other), library.tracks.value)
+        assertEquals(listOf(other.relPath), playlists.byId(list.id)?.trackIds)
+        assertEquals(listOf(other.relPath), queue.items)
+        assertEquals(0, queue.currentIndex)
+    }
 }

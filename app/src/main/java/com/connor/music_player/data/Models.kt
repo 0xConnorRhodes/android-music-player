@@ -177,9 +177,18 @@ fun JSONObject.optIntOrNull(key: String): Int? =
 fun JSONObject.optFloatOrNull(key: String): Float? =
     if (isNull(key)) null else optDouble(key).toFloat()
 
-/** ISO-8601 UTC timestamp for sync documents. */
-fun nowIso(): String =
-    java.time.format.DateTimeFormatter.ISO_INSTANT.format(java.time.Instant.now())
+/** ISO-8601 UTC timestamp for sync documents. Built from
+ *  java.util.Date: java.time is API 26+ and this app runs on
+ *  API 24 with no core library desugaring, so a java.time call
+ *  throws NoClassDefFoundError there. The delete-from-library
+ *  path stamps its request doc and every playlist edit through
+ *  this function, which is why deleting a song crashed the app
+ *  on API 24 and 25 devices. */
+fun nowIso(): String {
+    val fmt = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US)
+    fmt.timeZone = java.util.TimeZone.getTimeZone("UTC")
+    return fmt.format(java.util.Date())
+}
 
 /**
  * The play queue for tapping one row of a playlist detail: the

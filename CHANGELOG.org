@@ -1,3 +1,14 @@
+* Deleting a song from the library no longer crashes the app
+
+Deleting a song crashed the app on devices running Android 7 or 7.1.
+The delete flow stamps its request and every playlist edit with a
+timestamp built from a date class that only exists on Android 8 and
+newer, and the app has no compatibility shim for it, so the call
+failed and took the app down. The timestamp is now built from a
+date class that exists on every Android version the app supports.
+A test now checks that no part of the app uses the newer date
+classes, so this crash cannot come back in another feature.
+
 * Muse Gadget support removed; the app works directly with the Muse app
 
 Muse Gadget support is removed. The Muse Launcher remote-command

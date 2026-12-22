@@ -1,4 +1,4 @@
-* Local diagnostics setting
+* Local diagnostics setting (v43)
 
 Settings gains a Local diagnostics section with a toggle that is off
 by default. When it is on, the app appends timestamped events about

@@ -1,3 +1,6 @@
+* Unreleased
+- Settings import file picker now requests all file types so a valid settings file is selectable on the tablet picker. Import validation still rejects a non-JSON file and a file for a different app without changing any setting, and the raw error is shown.
+
 * The folder is gone: the catalog is the server manifest (v41)
 
 The app no longer scans a folder on the phone. The catalog is the

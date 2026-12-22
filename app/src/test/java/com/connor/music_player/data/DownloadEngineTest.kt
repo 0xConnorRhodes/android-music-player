@@ -13,6 +13,8 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.RobolectricTestRunner
 import java.io.File
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.async
 
 /**
  * The download engine end to end against a fixture server: with
@@ -114,6 +116,54 @@ class DownloadEngineTest {
         assertFalse(downloads.fileFor("old/1.mp3").exists())
         assertFalse(downloads.fileFor("Fixture Artist/rg.flac").exists())
         assertEquals(0, server.requestCount)
+    }
+
+
+    @Test
+    fun downloadRunDoesNotBlockTheCallingThread() = kotlinx.coroutines.runBlocking {
+        val (downloads, library, settings) = newEngine()
+        settings.downloadEverything = true
+        val entry = manifestEntry("Fixture Artist/rg.flac")
+        library.applyCatalog(listOf(entry.toTrack(null)))
+        // The server holds the response body back, so the download is
+        // in progress (blocked on the network) while the probe below
+        // runs. Three seconds against a 1.5 second probe timeout
+        // leaves a wide margin either way.
+        server.enqueue(
+            MockResponse()
+                .setBody(okio.Buffer().write(fixture.readBytes()))
+                .setBodyDelay(3, java.util.concurrent.TimeUnit.SECONDS)
+        )
+        val caller = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+            Thread(r, "caller-thread")
+        }
+        val callerDispatcher = caller.asCoroutineDispatcher()
+        try {
+            val run = async(callerDispatcher) {
+                DownloadEngine.syncDownloads(
+                    context = context(),
+                    client = MusicServerClient(server.url("/").toString(), "tok"),
+                    manifest = listOf(entry),
+                    library = library,
+                    settings = settings,
+                    downloads = downloads
+                )
+            }
+            // The download request reaching the server proves the run
+            // is under way and about to block on the delayed body.
+            assertTrue(server.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS) != null)
+            // The calling thread must still answer promptly: this is
+            // the tap that the released build ignored for the whole
+            // download run. If the engine ran on the caller's thread,
+            // this block waits behind the download and times out.
+            kotlinx.coroutines.withTimeout(1_500) {
+                kotlinx.coroutines.withContext(callerDispatcher) { }
+            }
+            run.await()
+            assertEquals(fixture.length(), downloads.fileFor("Fixture Artist/rg.flac").length())
+        } finally {
+            caller.shutdownNow()
+        }
     }
 
     private fun touch(f: File, bytes: String = "x") {

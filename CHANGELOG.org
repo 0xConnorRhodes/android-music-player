@@ -1,3 +1,19 @@
+* Downloads no longer freeze the app
+
+A catalog sync with Download everything turned on made the app
+ignore every tap until the download run finished. The sync entry
+point ran on whatever thread called it, and two callers launch it
+from the main thread: the main screen and Settings. The download
+engine did its blocking network and disk work inline on that
+thread, one track after another, for the whole catalog.
+
+The sync pipeline and the download engine now shift to a
+background dispatcher themselves, so no caller can put them on
+the main thread. Downloads still run one track at a time and the
+finished files are unchanged. A test holds a download open on a
+slow server response and checks that the calling thread still
+answers during the run.
+
 * The folder is gone: the catalog is the server manifest (v41)
 
 The app no longer scans a folder on the phone. The catalog is the

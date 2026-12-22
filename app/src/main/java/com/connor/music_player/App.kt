@@ -205,8 +205,20 @@ class App : Application() {
      * settings-saved triggers collapse into one run when they land
      * together; [force] bypasses the debounce (Settings' sync button,
      * delete reconcile).
+     *
+     * Threading rule, enforced here by construction: the whole
+     * pipeline runs on Dispatchers.IO no matter which dispatcher the
+     * caller is on. Several callers launch from Compose scopes on
+     * the main thread (the main screen and Settings), and the
+     * pipeline does blocking network, disk, hashing, and index work
+     * plus the download run, so it must never run on the caller's
+     * thread. The public entry point shifts dispatchers itself
+     * instead of trusting each call site to do it.
      */
-    suspend fun syncCatalogAndDownloads(force: Boolean = false) {
+    suspend fun syncCatalogAndDownloads(force: Boolean = false) =
+        withContext(Dispatchers.IO) { syncCatalogAndDownloadsOnBackground(force) }
+
+    private suspend fun syncCatalogAndDownloadsOnBackground(force: Boolean = false) {
         if (!settings.serverConfigured()) return
         val elapsed = SystemClock.elapsedRealtime()
         if (!force && elapsed - lastCatalogSyncElapsedMs < 15_000) return

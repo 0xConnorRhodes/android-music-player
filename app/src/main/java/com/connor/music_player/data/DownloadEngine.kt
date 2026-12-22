@@ -1,6 +1,8 @@
 package com.connor.music_player.data
 
 import android.content.Context
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * The download pipeline: plan from the manifest against local storage,
@@ -10,6 +12,16 @@ import android.content.Context
  * whenever the catalog syncs (app open, Settings, the periodic
  * worker), so a toggle flip or a manifest change lands without a
  * restart.
+ *
+ * Threading rule, enforced here by construction: every part of a
+ * download run (planning against local storage, deletes, network
+ * fetches, tag reads, and the index writes those reads trigger)
+ * runs on Dispatchers.IO, no matter which dispatcher the caller is
+ * on. Callers include Compose scopes on the main thread, so the
+ * engine itself shifts dispatchers instead of trusting each call
+ * site to launch it in the background. Without the shift, one
+ * Download everything run blocked the main thread for the whole
+ * catalog and the app ignored every tap until it finished.
  */
 object DownloadEngine {
 
@@ -31,8 +43,8 @@ object DownloadEngine {
         library: LibraryStore,
         settings: SettingsStore,
         downloads: DownloadStore
-    ) {
-        if (running) return
+    ) = withContext(Dispatchers.IO) {
+        if (running) return@withContext
         running = true
         cancelled = false
         try {
@@ -63,7 +75,7 @@ object DownloadEngine {
                 android.util.Log.i("MusicDownloads", "delete unclaimed: $it")
                 downloads.deleteLocal(it)
             }
-            if (plan.download.isEmpty()) return
+            if (plan.download.isEmpty()) return@withContext
 
             cancelled = false
             var retriedAfterEvict = false

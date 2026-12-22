@@ -1,4 +1,4 @@
-* The folder is gone: the catalog is the server manifest (v39)
+* The folder is gone: the catalog is the server manifest
 
 The app no longer scans a folder on the phone. The catalog is the
 music server's manifest, fetched over the token-authenticated app API
@@ -27,6 +27,8 @@ Delete-all clears downloads, the stream cache, the catalog, and the
 art cache; the next sync rebuilds all of it from the manifest.
 
 * Settings import applies the music server URL and token
+
+* Settings import applies the music server URL and token (v40)
 
 A settings bundle could declare the music server URL and token, and
 the import reported the Server section as filled while writing only

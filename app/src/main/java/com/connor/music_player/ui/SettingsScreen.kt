@@ -161,9 +161,9 @@ fun SettingsScreen(
             Spacer(Modifier.height(16.dp))
             SettingHeading("Remote control")
             SettingNote(
-                "the agent controls this player through Muse Launcher intents " +
-                    "(result docs land in the same CouchDB database). " +
-                    "Device: ${app.settings.deviceName}."
+                "the Muse app, set as this phone's assistant, controls this " +
+                    "player through standard media commands (play from search, " +
+                    "transport, now playing). Device: ${app.settings.deviceName}."
             )
 
             ImportSection(pendingUri = pendingImportUri)

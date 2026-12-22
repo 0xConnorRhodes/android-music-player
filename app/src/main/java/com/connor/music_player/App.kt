@@ -33,9 +33,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import okhttp3.OkHttpClient
 import java.util.UUID
-import java.util.concurrent.TimeUnit
 
 class App : Application() {
 
@@ -74,24 +72,6 @@ class App : Application() {
         _deleteError.value = null
     }
 
-    /** SystemClock.elapsedRealtime() when App.onCreate began. RemoteCommandActivity
-     *  compares its own start against this for the ack doc's cold/warm
-     *  indicator (process woken by the command vs already running). */
-    var startedElapsedMs: Long = 0
-        private set
-
-    /** Connect 3s / read 5s: dedicated to command result + receipt-ack
-     *  writes so a stalled network fails fast, queues the doc, and lets
-     *  the command activity finish instead of holding it up to 30s on
-     *  the shared client's timeouts. Everything else (playlist/catalog/
-     *  now-playing sync) keeps the shared 10s/20s client. */
-    val resultHttpClient: OkHttpClient by lazy {
-        OkHttpClient.Builder()
-            .connectTimeout(3, TimeUnit.SECONDS)
-            .readTimeout(5, TimeUnit.SECONDS)
-            .build()
-    }
-
     private var nowPlayingPublishJob: Job? = null
 
     /** Serializes catalog syncs; the debounce keeps the app-open and
@@ -116,7 +96,6 @@ class App : Application() {
                 android.os.StrictMode.VmPolicy.Builder().detectAll().penaltyLog().build()
             )
         }
-        startedElapsedMs = SystemClock.elapsedRealtime()
         instance = this
 
         // JAudiotagger logs verbosely through java.util.logging; silence it.
@@ -182,8 +161,7 @@ class App : Application() {
             queue = queue,
             player = player,
             deviceName = { settings.deviceName },
-            online = { isOnline() && settings.syncConfigured() },
-            resultApi = CouchApi(client = resultHttpClient, config = syncConfig)
+            online = { isOnline() && settings.syncConfigured() }
         )
 
         applicationScope.launch {
@@ -196,9 +174,6 @@ class App : Application() {
             sync.syncPlaylists()
             syncCatalogAndDownloads()
             reconcileDeleteRequests()
-        }
-        applicationScope.launch {
-            com.connor.music_player.remote.RemoteResults.flushPending(this@App)
         }
         // A safety net only: a WorkManager scheduling failure (e.g. no
         // initializer under Robolectric) must never take the app down.

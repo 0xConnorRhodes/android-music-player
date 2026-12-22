@@ -8,6 +8,23 @@ outside the range is clamped to the nearest end when the app reads
 or writes it, so an old preset or an imported setting cannot break
 the Settings screen.
 
+* Muse Gadget support removed; the app works directly with the Muse app
+
+Muse Gadget support is removed. The Muse Launcher remote-command
+receiver, its command handling, and the result and receipt documents
+it wrote are gone, and the save-point branch
+muse-gadget-compatibility keeps the last gadget-capable state. The
+app now works directly with the Muse app as the phone assistant:
+a standard media play-from-search request resolves its query and
+focus (song, album, artist, or playlist) against the catalog and
+starts playback without opening the app UI, and the playback service
+exposes a complete media session with transport controls, seek, and
+now-playing metadata, so the Muse app media commands reach the
+player as they do against any standard media app. CouchDB sync,
+downloads and streaming, settings import, and playlists are
+unchanged. The Muse app has no queue-editing command, so remote
+queue control does not carry over.
+
 * Local diagnostics setting (v43)
 
 Settings gains a Local diagnostics section with a toggle that is off

@@ -66,7 +66,6 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
-import com.connor.music_player.remote.RemoteResults
 import com.connor.music_player.ui.AlbumDetailScreen
 import com.connor.music_player.ui.AlbumsTab
 import com.connor.music_player.ui.ArtistDetailScreen
@@ -102,13 +101,6 @@ class MainActivity : ComponentActivity() {
         ) {
             intent.data?.let { App.get().pendingImportUri.value = it }
         }
-        // Queued command result/ack docs flush when the UI opens too:
-        // the other triggers are the next remote command, process
-        // start, and the ResultFlushWorker retry, and opening the app
-        // is the most common sign of life on a phone whose player
-        // process never restarts.
-        val app = applicationContext as App
-        app.applicationScope.launch { RemoteResults.flushPending(app) }
         requestNotificationPermissionIfNeeded()
         setContent {
             MusicPlayerTheme {
@@ -369,11 +361,10 @@ private fun MainScreen(
         configured = serverConfigured,
         onOpenSettings = onOpenSettings
     ) {
-    // Remote commands now arrive as launcher-fired intents into
-    // .remote.RemoteCommandActivity, which runs in the foreground; the
-    // app itself never needs the system full-screen-intent permission
-    // (that requirement moved to Muse Launcher, which posts the
-    // fallback notification).
+    // External play requests arrive as standard media play-from-search
+    // intents into .media.PlayFromSearchActivity, which runs in the
+    // foreground; the app itself never needs the system
+    // full-screen-intent permission.
     Scaffold(
         topBar = {
             TopAppBar(

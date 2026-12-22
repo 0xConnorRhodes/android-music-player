@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
@@ -124,17 +125,21 @@ fun TrackRow(
         val badge = remember(track.relPath, downloading) {
             DownloadStore(app).badge(track.relPath, downloading)
         }
-        Text(
-            when (badge) {
-                TrackBadge.DOWNLOADED -> "Downloaded"
-                TrackBadge.CACHED -> "Cached"
-                TrackBadge.DOWNLOADING -> "Downloading"
-                TrackBadge.NOT_DOWNLOADED -> ""
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(end = 4.dp)
-        )
+        if (com.connor.music_player.data.downloadedMarkerVisible(badge, app.settings.downloadEverything)) {
+            Icon(
+                Icons.Filled.ArrowDownward,
+                contentDescription = "Downloaded",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(end = 4.dp).size(16.dp)
+            )
+        } else if (badge == TrackBadge.CACHED || badge == TrackBadge.DOWNLOADING) {
+            Text(
+                if (badge == TrackBadge.CACHED) "Cached" else "Downloading",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(end = 4.dp)
+            )
+        }
         Text(
             formatDuration(track.durationMs),
             style = MaterialTheme.typography.bodySmall,

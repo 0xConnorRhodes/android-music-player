@@ -129,6 +129,12 @@ enum class TrackBadge { DOWNLOADED, CACHED, DOWNLOADING, NOT_DOWNLOADED }
  *  going metered). The .part file stays on disk for a later resume;
  *  this is not a failure and carries no error text. */
 class DownloadAbortedException : Exception("download aborted")
+/** Whether a track row shows the downloaded marker: only for a
+ *  downloaded track, and never when Download everything is on
+ *  (every track is downloaded or will be, so the marker carries
+ *  no information). */
+fun downloadedMarkerVisible(badge: TrackBadge, downloadEverything: Boolean): Boolean =
+    badge == TrackBadge.DOWNLOADED && !downloadEverything
 
 /**
  * App-private storage for track audio: files/download/<relPath> holds

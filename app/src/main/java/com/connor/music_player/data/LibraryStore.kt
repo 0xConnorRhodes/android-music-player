@@ -95,8 +95,8 @@ class LibraryStore(private val context: Context) {
 
     /**
      * True once the initial index load has finished; suspends until
-     * then, for up to [timeoutMs]. Remote commands call this before
-     * resolving tracks: a command that wakes the process cold must not
+     * then, for up to [timeoutMs]. Play-from-search calls this before
+     * resolving tracks: a request that wakes the process cold must not
      * read the still-empty index and report its track "not in library"
      * (the 2026-12-05 Hibari failure, diagnosed live).
      */

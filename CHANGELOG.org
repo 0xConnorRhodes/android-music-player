@@ -15,7 +15,7 @@ downloads and streaming, settings import, and playlists are
 unchanged. The Muse app has no queue-editing command, so remote
 queue control does not carry over.
 
-* Local diagnostics setting
+* Local diagnostics setting (v43)
 
 Settings gains a Local diagnostics section with a toggle that is off
 by default. When it is on, the app appends timestamped events about

@@ -54,6 +54,15 @@ class DownloadStoreTest {
     }
 
     @Test
+    fun downloadedMarkerVisibleOnlyForDownloadedAndNotWhenDownloadingEverything() {
+        assertTrue(downloadedMarkerVisible(TrackBadge.DOWNLOADED, downloadEverything = false))
+        assertFalse(downloadedMarkerVisible(TrackBadge.DOWNLOADED, downloadEverything = true))
+        assertFalse(downloadedMarkerVisible(TrackBadge.CACHED, downloadEverything = false))
+        assertFalse(downloadedMarkerVisible(TrackBadge.DOWNLOADING, downloadEverything = false))
+        assertFalse(downloadedMarkerVisible(TrackBadge.NOT_DOWNLOADED, downloadEverything = false))
+    }
+
+    @Test
     fun localDownloadsScansBothStoresByRelPath() {
         val s = store()
         touch(s.fileFor("a/1.mp3"), "12345")

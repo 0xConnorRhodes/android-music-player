@@ -1,3 +1,17 @@
+* Downloaded tracks show a gray down-arrow instead of the word Downloaded
+
+Track rows no longer print the word Downloaded in blue next to the
+duration. A downloaded track shows a small gray downward arrow in
+that place instead, as a status glyph only: tapping and long-pressing
+the row work exactly as before, and the row still reports the
+downloaded state to accessibility services. Cached and Downloading
+tracks keep their text labels. When the Download everything setting
+is on, no downloaded marker is shown at all, because every track is
+downloaded or will be and the marker would carry no information.
+The change applies everywhere the shared track row is used: library
+lists, Recently Added, album and playlist track lists, and search
+results.
+
 * Local diagnostics setting (v43)
 
 Settings gains a Local diagnostics section with a toggle that is off

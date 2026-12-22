@@ -84,6 +84,8 @@ stack trace to a crash file in the same folder before the app closes.
 Both files can be read and sent from a file manager without root.
 When the toggle is off, nothing is written and the crash handler
 changes nothing. Nothing is sent anywhere by the app.
+* Unreleased
+- Settings import file picker now requests all file types so a valid settings file is selectable on the tablet picker. Import validation still rejects a non-JSON file and a file for a different app without changing any setting, and the raw error is shown.
 
 * The folder is gone: the catalog is the server manifest (v41)
 

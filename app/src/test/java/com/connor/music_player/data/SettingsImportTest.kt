@@ -83,6 +83,28 @@ class SettingsImportTest {
     }
 
     @Test
+    fun rejectedFilesChangeNoSetting() {
+        val s = store()
+        val seed = SettingsImport.parse(bundle("\"Server URL\": \"https://db.example.com\""))
+        SettingsImport.apply(seed, s)
+        assertEquals("https://db.example.com", s.couchUrl.value)
+        try {
+            SettingsImport.parse("this is not json")
+            fail("expected InvalidBundleException for non-JSON file")
+        } catch (expected: InvalidBundleException) {
+        }
+        try {
+            SettingsImport.parse(bundle("\"Server URL\": \"https://evil.example.com\"", appId = "com.connor.notes"))
+            fail("expected WrongAppException for other app bundle")
+        } catch (expected: WrongAppException) {
+            assertEquals("com.connor.notes", expected.bundleAppId)
+        }
+        assertEquals("https://db.example.com", s.couchUrl.value)
+        assertEquals(SettingsStore.DEFAULT_SYNC_DB, s.couchDbName.value)
+        assertEquals("", s.couchUser.value)
+    }
+
+    @Test
     fun applyWritesTheSameStoreTheSettingsPageUses() {
         val s = store()
         val parsed = SettingsImport.parse(

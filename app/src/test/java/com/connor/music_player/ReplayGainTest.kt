@@ -36,6 +36,37 @@ class ReplayGainTest {
         assertNull(ReplayGainTags.parsePeak(null))
     }
 
+    // --- Preamp range --------------------------------------------------------
+
+    @Test
+    fun preampRangeExtendsToMinus25() {
+        assertEquals(-25f, ReplayGain.PREAMP_MIN_DB, 0.0f)
+        assertEquals(15f, ReplayGain.PREAMP_MAX_DB, 0.0f)
+    }
+
+    @Test
+    fun preampMinus25PassesThroughWithoutTags() {
+        val v = ReplayGain.effectiveGainDb(
+            ReplayGainTags(), ReplayGainMode.SMART, PlaybackContext.OTHER, -25f, -25f
+        )
+        assertEquals(-25f, v, 0.001f)
+        val off = ReplayGain.effectiveGainDb(
+            tags, ReplayGainMode.OFF, PlaybackContext.OTHER, -25f, -25f
+        )
+        assertEquals(-25f, off, 0.001f)
+    }
+
+    @Test
+    fun preampMinus25IsNotClampedWhenAGainApplies() {
+        // Track gain -7.89 plus preamp -25: the peak cap only limits
+        // positive gain, so the full -32.89 must come through.
+        val v = ReplayGain.effectiveGainDb(
+            tags, ReplayGainMode.TRACK, PlaybackContext.OTHER, -25f, 0f
+        )
+        assertEquals(-32.89f, v, 0.01f)
+        assertEquals(0.0562f, ReplayGain.dbToLinear(-25f), 0.0001f)
+    }
+
     // --- Selection -----------------------------------------------------------
 
     private val tags = ReplayGainTags(

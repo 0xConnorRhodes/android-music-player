@@ -38,6 +38,15 @@ downloaded or will be and the marker would carry no information.
 The change applies everywhere the shared track row is used: library
 lists, Recently Added, album and playlist track lists, and search
 results.
+* Preamp sliders now reach -25 dB
+
+Both preamp sliders in Settings, the one for tracks with ReplayGain
+tags and the one for tracks without, now go down to -25 dB. The top
+of the range stays at +15 dB. The gain applied during playback
+follows the slider over the whole new range. A stored preamp value
+outside the range is clamped to the nearest end when the app reads
+or writes it, so an old preset or an imported setting cannot break
+the Settings screen.
 
 * Muse Gadget support removed; the app works directly with the Muse app
 

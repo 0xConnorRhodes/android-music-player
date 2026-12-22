@@ -114,7 +114,16 @@ fun TrackRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        val badge = remember(track.relPath) { DownloadStore(app).badge(track.relPath, emptySet()) }
+        val downloadRecords by app.downloadQueue.records.collectAsState()
+        val downloading = remember(downloadRecords) {
+            downloadRecords.filter {
+                it.status == com.connor.music_player.data.DownloadStatus.QUEUED ||
+                    it.status == com.connor.music_player.data.DownloadStatus.DOWNLOADING
+            }.map { it.relPath }.toSet()
+        }
+        val badge = remember(track.relPath, downloading) {
+            DownloadStore(app).badge(track.relPath, downloading)
+        }
         Text(
             when (badge) {
                 TrackBadge.DOWNLOADED -> "Downloaded"

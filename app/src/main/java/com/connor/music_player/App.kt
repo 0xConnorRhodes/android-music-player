@@ -7,6 +7,8 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.SystemClock
 import com.connor.music_player.data.DownloadEngine
+import com.connor.music_player.data.MusicDownloadQueue
+import com.connor.music_player.data.NetworkGate
 import com.connor.music_player.data.DownloadStore
 import com.connor.music_player.data.LibraryStore
 import com.connor.music_player.data.ManifestTrack
@@ -57,6 +59,11 @@ class App : Application() {
     lateinit var queue: QueueStore
         private set
     lateinit var downloads: DownloadStore
+        private set
+    /** The background download queue (Movie Player pattern): the
+     *  catalog sync plans and enqueues on it, the Settings Downloads
+     *  section observes it, and its engine is the only downloader. */
+    lateinit var downloadQueue: MusicDownloadQueue
         private set
     lateinit var player: PlayerConnection
         private set
@@ -123,6 +130,19 @@ class App : Application() {
         playlists = PlaylistStore(this)
         queue = QueueStore(this)
         downloads = DownloadStore(this)
+        downloadQueue = MusicDownloadQueue(
+            context = this,
+            clientProvider = {
+                if (settings.serverConfigured()) {
+                    MusicServerClient(settings.serverUrl.value, settings.serverToken.value)
+                } else null
+            },
+            store = downloads,
+            library = library,
+            settings = settings,
+            networkAllowed = { isUnmeteredConnection() }
+        )
+        downloadQueue.kick()
         player = PlayerConnection(
             appContext = this,
             settings = settings,
@@ -243,13 +263,15 @@ class App : Application() {
                     mapOf("tracks" to scan.tracks.size),
                 )
                 telemetry.event("downloads_sync_start")
+                // Plan and enqueue only: the queue downloads in the
+                // background and this sync returns without waiting,
+                // so a Download everything run can no longer hold
+                // the catalog sync (or the caller's thread) hostage.
                 DownloadEngine.syncDownloads(
-                    context = this,
-                    client = client,
                     manifest = manifest,
-                    library = library,
                     settings = settings,
-                    downloads = downloads
+                    downloads = downloads,
+                    queue = downloadQueue
                 )
             } catch (e: Exception) {
                 // Offline or a bad server address: the cached catalog
@@ -316,6 +338,8 @@ class App : Application() {
      * rebuilds the catalog and art from the server manifest.
      */
     fun deleteAllLocalMusic() {
+        downloadQueue.records.value.map { it.relPath }
+            .forEach { downloadQueue.forget(it) }
         downloads.deleteAll()
         library.clearCatalog()
     }
@@ -426,6 +450,18 @@ class App : Application() {
             delay(1_000)
             sync.publishNowPlaying()
         }
+    }
+
+    /** True only on an unmetered connection (Wi-Fi in practice):
+     *  the gate for background downloads. A queued record waits for
+     *  Wi-Fi instead of using mobile data (sess-8ee962e91b8a's rule,
+     *  carried into the queue as its waiting state). Playing a track
+     *  over the network does not use this; it is Connor's own action
+     *  in the moment. */
+    private fun isUnmeteredConnection(): Boolean {
+        val cm = getSystemService(ConnectivityManager::class.java) ?: return false
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+        return NetworkGate.allowsBackgroundData(caps, cm.isActiveNetworkMetered)
     }
 
     private fun isOnline(): Boolean {

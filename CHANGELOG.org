@@ -1,3 +1,21 @@
+* Downloads run in a background queue, with a Downloads section in Settings
+
+Downloads no longer run inside the catalog sync. A persistent queue
+owns the work on the Movie Player pattern: one track at a time on a
+background dispatcher, per-track records with status, bytes done,
+total size, and error, partial files under a .part name renamed only
+when complete, and records that survive restarts (a record left
+downloading by a dead process resumes as queued). The catalog sync
+plans and enqueues, then returns without waiting. A foreground
+service owns the progress notification, with Pause and Cancel
+actions, and stops itself when the queue is idle. Settings gains a
+Downloads section listing every current record with its status and
+progress; failed records show their error text raw. The Wi-Fi-only
+rule is a per-record waiting state in the queue, with a Download now
+override per record. ReplayGain is still read off each finished
+file, and a storage-full failure still evicts the stream cache and
+retries once.
+
 * Muse Gadget support removed; the app works directly with the Muse app
 
 Muse Gadget support is removed. The Muse Launcher remote-command

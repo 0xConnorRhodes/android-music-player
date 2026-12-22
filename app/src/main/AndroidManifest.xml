@@ -4,6 +4,7 @@
 
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.INTERNET" />
@@ -86,11 +87,14 @@
             android:launchMode="singleTop"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
 
-        <!-- Download progress notification's Cancel button: a
-             package-internal broadcast the engine listens for. -->
-        <receiver
-            android:name=".data.DownloadCancelReceiver"
-            android:exported="false" />
+        <!-- Downloads foreground service (Movie Player pattern): owns
+             the progress notification and the process lifetime while
+             the download queue runs; the queue itself lives in
+             .data.MusicDownloadQueue. -->
+        <service
+            android:name=".data.DownloadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
 
     <service
             android:name=".player.PlaybackService"

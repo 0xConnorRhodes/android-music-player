@@ -350,6 +350,16 @@ fun SettingsScreen(
                 )
             }
 
+            DownloadsQueueSection()
+            Text(
+                "Downloads run in the background, one track at a time. " +
+                    "On a metered connection a queued download waits " +
+                    "for Wi-Fi unless you tap Download now on it.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp)
+            )
+
             Spacer(Modifier.height(16.dp))
             SettingHeading("Local diagnostics")
             SettingNote(

@@ -1,3 +1,13 @@
+* Preamp sliders now reach -25 dB
+
+Both preamp sliders in Settings, the one for tracks with ReplayGain
+tags and the one for tracks without, now go down to -25 dB. The top
+of the range stays at +15 dB. The gain applied during playback
+follows the slider over the whole new range. A stored preamp value
+outside the range is clamped to the nearest end when the app reads
+or writes it, so an old preset or an imported setting cannot break
+the Settings screen.
+
 * Local diagnostics setting (v43)
 
 Settings gains a Local diagnostics section with a toggle that is off

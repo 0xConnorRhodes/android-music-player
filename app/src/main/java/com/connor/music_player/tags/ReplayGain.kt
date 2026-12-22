@@ -74,6 +74,11 @@ enum class PlaybackContext { REPEAT_ONE, OWN_ALBUM, OTHER }
  * forbids any net positive gain (the clipping-prevention rule).
  */
 object ReplayGain {
+    /** Bounds of the preamp settings, in dB: every preamp slider, the
+     * settings store, and the gain path all use this one range. */
+    const val PREAMP_MIN_DB = -25f
+    const val PREAMP_MAX_DB = 15f
+
     fun effectiveGainDb(
         tags: ReplayGainTags,
         mode: ReplayGainMode,

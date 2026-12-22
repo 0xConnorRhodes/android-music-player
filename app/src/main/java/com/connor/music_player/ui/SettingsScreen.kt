@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import com.connor.music_player.App
 import com.connor.music_player.data.ConnectionTest
 import com.connor.music_player.data.SettingsStore
+import com.connor.music_player.tags.ReplayGain
 import com.connor.music_player.tags.ReplayGainMode
 import kotlinx.coroutines.launch
 
@@ -433,8 +434,8 @@ private fun PreampRow(label: String, value: Float, onChange: (Float) -> Unit) {
         Slider(
             value = value,
             onValueChange = { onChange((it * 2).toInt() / 2f) },
-            valueRange = -15f..15f,
-            steps = 59,
+            valueRange = ReplayGain.PREAMP_MIN_DB..ReplayGain.PREAMP_MAX_DB,
+            steps = 79,
             modifier = Modifier.fillMaxWidth()
         )
     }

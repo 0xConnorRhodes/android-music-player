@@ -1,3 +1,13 @@
+* Settings import can set the Local diagnostics toggle
+
+The Local diagnostics toggle that shipped in v43 now also round-trips
+through settings import. A settings bundle can carry a "Diagnostics
+enabled" field with a plain true or false value. Importing it sets the
+toggle through the same store the settings page writes, so the value
+persists and takes effect the same way. A value that is not a plain
+true or false is skipped and changes nothing. The toggle itself, the
+diagnostics file, and the crash file are unchanged.
+
 * Muse Gadget support removed; the app works directly with the Muse app
 
 Muse Gadget support is removed. The Muse Launcher remote-command

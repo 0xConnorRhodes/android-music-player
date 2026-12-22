@@ -51,6 +51,7 @@ object SettingsImport {
         "Password" to "Playback sync",
         "Music server URL" to "Server",
         "Music server token" to "Server",
+        "Diagnostics enabled" to "Local diagnostics",
     )
 
     /** Parses and validates bundle text. Throws [WrongAppException]
@@ -107,6 +108,16 @@ object SettingsImport {
                 "Password" -> { store.setCouchPassword(value); applied.add(name) }
                 "Music server URL" -> { store.setServerUrl(value.trim()); applied.add(name) }
                 "Music server token" -> { store.setServerToken(value.trim()); applied.add(name) }
+                // The Local diagnostics toggle from the settings page.
+                // Only a plain true or false applies; anything else is
+                // skipped, so a malformed value cannot flip the toggle.
+                "Diagnostics enabled" -> {
+                    val parsed = value.trim().toBooleanStrictOrNull()
+                    if (parsed != null) {
+                        store.setDiagnosticsEnabled(parsed)
+                        applied.add(name)
+                    }
+                }
                 else -> continue
             }
         }

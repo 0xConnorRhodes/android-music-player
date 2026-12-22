@@ -54,7 +54,15 @@ object DownloadEngine {
                 downloadEverything = settings.downloadEverything,
                 lowStorage = settings.lowStorage
             )
-            plan.delete.forEach { downloads.deleteLocal(it) }
+            android.util.Log.i(
+                "MusicDownloads",
+                "plan: download=${plan.download.size} delete=${plan.delete.size} " +
+                    "everything=${settings.downloadEverything} low=${settings.lowStorage}"
+            )
+            plan.delete.forEach {
+                android.util.Log.i("MusicDownloads", "delete unclaimed: $it")
+                downloads.deleteLocal(it)
+            }
             if (plan.download.isEmpty()) return
 
             cancelled = false
@@ -70,6 +78,7 @@ object DownloadEngine {
                     val dest = downloads.fileFor(track.relPath)
                     client.download(track.relPath, useVariant, dest)
                     library.applyReplayGainFromFile(track.relPath, dest)
+                    android.util.Log.i("MusicDownloads", "downloaded: ${track.relPath}")
                 } catch (first: Exception) {
                     // Storage full: evict the stream cache once, retry
                     // the same track; still no room means stop.

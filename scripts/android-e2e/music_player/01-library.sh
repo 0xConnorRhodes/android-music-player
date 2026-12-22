@@ -65,7 +65,19 @@ fi
 e2e_screenshot 00-first-run-server-setup
 
 e2e_tap_text "Open Settings"
-e2e_wait_text "Music server" 15
+e2e_wait_text "Player dismiss swipe" 15
+# The Settings screen is a scrolling column and clipped nodes are
+# invisible to the dump: scroll the server section into view.
+scroll_until() { # TEXT [TRIES]
+    local tries="${2:-8}"
+    for _ in $(seq 1 "$tries"); do
+        e2e_text_on_screen "$1" && return 0
+        adb_e shell input swipe 540 1900 540 500 300 >/dev/null
+        sleep 1
+    done
+    echo "FAIL: never scrolled to: $1"; return 1
+}
+scroll_until "Music server"
 e2e_assert_text "Server address"
 e2e_assert_text "Test connection"
 e2e_screenshot 01-server-setup-settings
@@ -76,7 +88,10 @@ music_app_configure_server "$PKG"
 # kicks off from app open.
 adb_e shell am force-stop "$PKG"; sleep 1
 e2e_launch "$PKG/.MainActivity"
-e2e_wait_text "Alpha Tone" 60
+# The playlists tab first: the catalog sync also created Recently Added.
+e2e_wait_text "Recently Added" 60
+e2e_tap_text "Tracks"
+e2e_wait_text "Alpha Tone" 30
 e2e_assert_text "Beta Tone"
 e2e_assert_text "Gamma Tone"
 e2e_screenshot 02-catalog-synced-folded
@@ -103,7 +118,7 @@ music_seed_track "Stream Artist/Stream Album/01 - Stream Tone.mp3" "Stream Tone"
 music_fixture_write_manifest
 adb_e shell am force-stop "$PKG"; sleep 1
 e2e_launch "$PKG/.MainActivity"
-e2e_wait_text "Alpha Tone" 60
+e2e_wait_text "Recently Added" 60
 e2e_tap_text "Tracks"
 e2e_wait_text "Stream Tone" 60
 e2e_screenshot 06-new-track-streamed-in
@@ -122,10 +137,14 @@ done
 [ "$cache_hit" = "1" ] || { echo "FAIL: streamed track never reached the stream cache"; exit 1; }
 
 # --- leg 4: download everything ------------------------------------------------
+# Settings opens at the top; scroll to the Downloads section (same
+# clipped-node rule as leg 1).
 e2e_tap_text "Settings"
-e2e_wait_text "Downloads" 15
+e2e_wait_text "Player dismiss swipe" 15
+scroll_until "Download everything"
 e2e_tap_text "Download everything"
 sleep 1
+scroll_until "Sync catalog"
 e2e_tap_text "Sync catalog"
 adb_e shell input keyevent BACK
 sleep 1
@@ -143,8 +162,9 @@ dl_count=$(adb_e shell "run-as $PKG sh -c 'find files/downloads -type f 2>/dev/n
 music_server_stop
 adb_e shell am force-stop "$PKG"; sleep 1
 e2e_launch "$PKG/.MainActivity"
-e2e_wait_text "Alpha Tone" 60
+e2e_wait_text "Recently Added" 60
 e2e_tap_text "Tracks"
+e2e_wait_text "Alpha Tone" 30
 e2e_tap_text "Alpha Tone"
 e2e_wait_text "Pause" 20
 e2e_screenshot 08-offline-playback-download

@@ -22,6 +22,7 @@ from urllib.parse import urlparse, parse_qs, unquote
 
 DIR = ""
 TOKEN = ""
+RUN_ID = ""
 
 
 def safe_rel(path: str) -> str:
@@ -60,7 +61,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         qs = parse_qs(url.query)
         if url.path == "/api/app/ping":
-            self._send(200, b'{"ok": true}')
+            # The run id lets the scenario prove the pong came from
+            # THIS run's server, not a stale listener on the same port.
+            self._send(200, json.dumps({"ok": True, "run": RUN_ID}).encode())
             return
         if url.path == "/api/app/manifest":
             with open(os.path.join(DIR, "manifest.json"), "rb") as f:
@@ -127,7 +130,7 @@ class Handler(BaseHTTPRequestHandler):
         if rel is None:
             self._send(404, b'{"error": "track not found"}')
             return
-        folder = os.path.dirname(rel).replace("/", "__")
+        folder = os.path.dirname(rel).replace("/", "_")
         target = os.path.join(DIR, "art", folder + ".jpg")
         if not os.path.isfile(target):
             self._send(404, b'{"error": "no art"}')
@@ -138,9 +141,10 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    global DIR, TOKEN
+    global DIR, TOKEN, RUN_ID
     DIR = os.environ["FIXTURE_DIR"]
     TOKEN = os.environ["FIXTURE_TOKEN"]
+    RUN_ID = os.environ.get("FIXTURE_RUN_ID", "")
     port = int(sys.argv[1])
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     server.serve_forever()

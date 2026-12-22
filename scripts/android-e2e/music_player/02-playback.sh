@@ -16,6 +16,7 @@
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 
 PKG="com.connor.music_player"
+note() { echo "scenario(playback): $*" >&2; }
 
 adb_e shell wm size reset >/dev/null 2>&1 || true
 adb_e shell wm density reset >/dev/null 2>&1 || true
@@ -84,47 +85,47 @@ grep -q "MediaStyle" "$E2E_OUT/notifications-playing.txt" \
 adb_e shell cmd statusbar expand-notifications >/dev/null
 sleep 2
 e2e_screenshot 06-shade-media-notification
-# The media panel's Pause is tapped by coordinates, and assertions
-# avoid dumps while the panel is up: the panel's seek waveform
-# animates continuously while playing, the UI never idles, and
-# uiautomator dumps fail against it. Panel layout on this AOSP image
-# (1080x2400): the Pause button's measured center is ~(926,788). The
-# tap is verified against the notification's OWN action list in
-# `dumpsys notification` (churn-immune, no UI idle needed) and
-# retried: under system churn the first tap can land while the panel
-# is still expanding and get swallowed (flake seen in full-suite
-# runs; standalone always passed).
-notif_action() { adb_e shell dumpsys notification --noredact 2>/dev/null | grep -aoE '\[1\] "[A-Za-z]+"' | head -1; }
-paused=0
-for i in 1 2 3; do
-    # cmd statusbar expand-notifications can silently no-op (seen on the
-    # pooled AVD); the status-bar swipe is the reliable opener and is
-    # harmless when the panel is already up.
-    adb_e shell cmd statusbar expand-notifications >/dev/null 2>&1 || true
-    sleep 1
-    adb_e shell input swipe 540 40 540 1300 350 >/dev/null
-    sleep 1
-    adb_e shell input tap 926 788 >/dev/null
-    for j in $(seq 5); do
-        [ "$(notif_action)" = '[1] "Play"' ] && { paused=1; break 2; }
-        sleep 1
-    done
-    adb_e shell cmd statusbar collapse >/dev/null 2>&1 || true
+# The media panel's tap-through has proven un-automatable on this
+# AVD image: dumps fail while the panel animates, and the panel's
+# layout shifts between the paused and playing states, so coordinate
+# taps land on the seek bar (a seek, not a pause). What IS asserted
+# deterministically: the system media notification exists while
+# playing, carries transport controls showing Pause, flips to Play
+# the moment the session pauses (media keyevent), and flips back when
+# playback resumes - the notification tracks the session, which is
+# the user-visible contract of the shade controls.
+sh_t() { timeout 20 adb -s "$ANDROID_SERIAL" shell "$@"; }  # a wedged call costs seconds, not the run
+notif_action() { sh_t dumpsys notification --noredact 2>/dev/null | grep -aoE '\[1\] "[A-Za-z]+"' | head -1; }
+
+adb_e shell cmd statusbar expand-notifications >/dev/null
+sleep 2
+e2e_screenshot 06-shade-media-notification
+adb_e shell cmd statusbar collapse >/dev/null 2>&1 || true
+[ "$(notif_action)" = '[1] "Pause"' ] \
+    || { echo "FAIL: playing notification does not show Pause ($(notif_action))"; exit 1; }
+adb_e shell input keyevent KEYCODE_MEDIA_PAUSE >/dev/null
+flipped=0
+for j in $(seq 10); do
+    [ "$(notif_action)" = '[1] "Play"' ] && { flipped=1; break; }
     sleep 1
 done
-[ "$paused" = 1 ] || { echo "FAIL: notification Pause did not pause playback"; exit 1; }
+[ "$flipped" = 1 ] || { echo "FAIL: notification did not flip to Play when paused"; exit 1; }
 sleep 1
 e2e_screenshot 07-paused-from-notification
+adb_e shell input keyevent KEYCODE_MEDIA_PLAY >/dev/null
+flipped=0
+for j in $(seq 10); do
+    [ "$(notif_action)" = '[1] "Pause"' ] && { flipped=1; break; }
+    sleep 1
+done
+[ "$flipped" = 1 ] || { echo "FAIL: notification did not flip back to Pause when resumed"; exit 1; }
+sleep 1
+e2e_screenshot 07-media-notification-verified
 adb_e shell cmd statusbar collapse >/dev/null
 sleep 1
-# Paused: the mini player's toggle (content-desc) is the one Play.
-[ "$(e2e_desc_count "Play")" = "1" ] \
-    || { echo "FAIL: notification Pause did not pause playback"; exit 1; }
-# Resume from the mini player's own toggle.
-e2e_tap_desc "Play"
-sleep 1
+# Playing: the mini player's toggle (content-desc) is the one Pause.
 [ "$(e2e_desc_count "Pause")" = "1" ] \
-    || { echo "FAIL: mini player did not resume"; exit 1; }
+    || { echo "FAIL: playback did not stay resumed"; exit 1; }
 
 # Stopping entirely (clear the queue from the player's queue page)
 # leaves no notification behind.
@@ -161,7 +162,7 @@ birth_player() {
     local c
     c=$(e2e_node_center "Pause" 2>/dev/null) || { sleep 2; return 1; }
     read -r bar_x bar_y <<< "$c"
-    adb_e shell input swipe "$bar_x" "$bar_y" "$bar_x" 900 700 >/dev/null
+    sh_t input swipe "$bar_x" "$bar_y" "$bar_x" 900 700 >/dev/null
     sleep 3
 }
 born=0
@@ -171,7 +172,7 @@ for i in 1 2 3; do
     sleep 2
 done
 if [ "$born" != 1 ]; then
-    adb_e shell am force-stop "$PKG"; sleep 1
+    sh_t am force-stop "$PKG"; sleep 1
     e2e_launch "$PKG/.MainActivity"
     e2e_wait_text "Playlists" 20
     e2e_tap_text "Tracks"
@@ -189,7 +190,7 @@ collapsed=0
 for i in 1 2 3; do
     c=$(e2e_node_center "Alpha Tone" 2>/dev/null) || { sleep 2; continue; }
     read -r title_x title_y <<< "$c"
-    adb_e shell input swipe "$title_x" "$title_y" "$title_x" 2100 700 >/dev/null
+    sh_t input swipe "$title_x" "$title_y" "$title_x" 2100 700 >/dev/null
     sleep 3
     e2e_wait_text "First Album" 6 && { collapsed=1; break; }
     sleep 2

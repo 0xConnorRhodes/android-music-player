@@ -23,6 +23,7 @@ LAUNCHER_APP_DIR="${LAUNCHER_APP_DIR:-$HOME/code/android-muse-launcher}"
 note() { echo "scenario: $*" >&2; }
 
 adb_e root >/dev/null 2>&1; sleep 2; adb_e wait-for-device
+music_device_reverse  # adb root restarted adbd; reverse rules are gone
 adb_e shell svc power stayon true >/dev/null
 adb_e shell input keyevent KEYCODE_WAKEUP >/dev/null
 adb_e shell cmd statusbar collapse >/dev/null 2>&1 || true

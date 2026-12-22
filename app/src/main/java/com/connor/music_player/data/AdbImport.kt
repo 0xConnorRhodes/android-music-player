@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.Build
 import android.os.Process
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -177,6 +178,15 @@ object AdbImportApplier {
         com.connor.music_player.AdbInitLatch.await()
         val s = store ?: app.settings
         val applied = SettingsImport.apply(bundle, s)
+        // A headless bootstrap (the silent provider path) has no UI to
+        // trigger the first catalog sync: kick one here, so the catalog
+        // lands without the app ever being opened. The UI paths get the
+        // same effect from their own screens; the debounce collapses
+        // the duplicates. Unit tests inject their own store and skip
+        // app-side effects.
+        if (applied.isNotEmpty() && store == null) {
+            app.applicationScope.launch { app.syncCatalogAndDownloads(force = true) }
+        }
         val tests = if (probe) {
             val s = app.settings
             val detail = if (s.couchUrl.value.isBlank() || s.couchDbName.value.isBlank() ||

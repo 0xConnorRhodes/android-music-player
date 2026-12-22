@@ -95,10 +95,11 @@ wait_dumpable() { # [TIMEOUT_S] - cold-start loaded-gate spinner keeps
 }
 
 # The position text on the player page: the SeekBar row shows the
-# current time and the "0:30" duration; the position is the other one.
+# current time and the "15:00" duration (900s fixture tones); the
+# position is the other one.
 position_seconds() {
     e2e_dump | grep -oE 'text="[0-9]+:[0-9]{2}"' | tr -d '"' | sed 's/text=//' |
-        grep -v '^0:30$' | head -1 | awk -F: '{ print ($1 * 60) + $2 }'
+        grep -v '^15:00$' | head -1 | awk -F: '{ print ($1 * 60) + $2 }'
 }
 
 assert_player_page() {

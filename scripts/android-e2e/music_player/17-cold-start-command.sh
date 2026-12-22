@@ -28,9 +28,17 @@
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 
 PKG="com.connor.music_player"
-COUCH="https://db.example.com/infra-music_player"
+COUCH="${MUSIC_E2E_COUCH_URL:-https://db.example.com}/infra-music_player_e2e"
 COUCH_PASS_FILE="${MUSIC_E2E_COUCH_PASS_FILE:-/tmp/music-e2e-couch-pass}"
 [ -f "$COUCH_PASS_FILE" ] || { echo "missing couch pass file $COUCH_PASS_FILE"; exit 1; }
+
+# The scratch DB must exist for the app's result/ack publishes.
+code=$(curl -s -o /dev/null -w '%{http_code}' -u "connor:$(cat "$COUCH_PASS_FILE")" "$COUCH")
+if [ "$code" != "200" ]; then
+    code=$(curl -s -o /dev/null -w '%{http_code}' -u "connor:$(cat "$COUCH_PASS_FILE")" -X PUT "$COUCH")
+    [ "$code" = "201" ] || [ "$code" = "412" ] || { echo "scenario: cannot create scratch DB ($code)"; exit 1; }
+fi
+
 COLD_ID="e2e-coldgated-$(date +%s)"
 OFFLINE_ID="e2e-offlineq-$(date +%s)"
 note() { echo "scenario: $*"; }
@@ -94,6 +102,7 @@ fetch_doc() { # prefix id -> json on stdout
 
 # --- leg A: cold start, library gate -----------------------------------------
 adb_e root >/dev/null 2>&1; sleep 2; adb_e wait-for-device
+music_device_reverse  # adb root restarted adbd; reverse rules are gone
 adb_e shell am force-stop "$PKG"
 sleep 1
 adb_e logcat -c

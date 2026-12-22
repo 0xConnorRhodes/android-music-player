@@ -85,6 +85,7 @@ class CachingServerDataSource(
             !store.cacheFileFor(path).exists()
         ) {
             cacheFile = store.cacheFileFor(path)
+            cacheFile!!.parentFile?.mkdirs()
             partFile = File(cacheFile!!.path + ".part")
             sink = partFile!!.outputStream()
             bytesWritten = 0

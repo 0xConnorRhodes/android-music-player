@@ -36,7 +36,7 @@
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 
 PKG="com.connor.music_player"
-COUCH="https://db.example.com/infra-music_player_e2e"
+COUCH="${MUSIC_E2E_COUCH_URL:-https://db.example.com}/infra-music_player_e2e"
 COUCH_PASS_FILE="${MUSIC_E2E_COUCH_PASS_FILE:-/tmp/music-e2e-couch-pass}"
 [ -f "$COUCH_PASS_FILE" ] || { echo "missing couch pass file $COUCH_PASS_FILE"; exit 1; }
 TS=$(date +%s)

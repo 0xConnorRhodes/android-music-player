@@ -39,9 +39,17 @@ class ReplayGainTest {
     // --- Preamp range --------------------------------------------------------
 
     @Test
-    fun preampRangeExtendsToMinus25() {
-        assertEquals(-25f, ReplayGain.PREAMP_MIN_DB, 0.0f)
+    fun preampRangeExtendsToMinus30() {
+        assertEquals(-30f, ReplayGain.PREAMP_MIN_DB, 0.0f)
         assertEquals(15f, ReplayGain.PREAMP_MAX_DB, 0.0f)
+    }
+
+    @Test
+    fun preampMinus30PassesThroughWithoutTags() {
+        val v = ReplayGain.effectiveGainDb(
+            ReplayGainTags(), ReplayGainMode.SMART, PlaybackContext.OTHER, -30f, -30f
+        )
+        assertEquals(-30f, v, 0.001f)
     }
 
     @Test

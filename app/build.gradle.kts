@@ -142,6 +142,13 @@ dependencies {
     implementation("androidx.media3:media3-ui:1.5.1")
     implementation("androidx.media3:media3-session:1.5.1")
     implementation("androidx.media3:media3-common:1.5.1")
+    // Bundled FLAC decoder (libflac) as a fallback renderer: some
+    // devices ship no platform FLAC decoder at all (the MediaPad codec
+    // list has a FLAC encoder only), and without a decoder Media3
+    // leaves FLAC tracks unselected and plays them silently. Media3
+    // does not publish this module to Maven; the AAR is built from
+    // the Media3 1.5.1 tag (see app/libs/README.md).
+    implementation(files("libs/media3-decoder-flac-1.5.1.aar"))
 
     // Tag reading (title/artist/album/track/ReplayGain) for FLAC/MP3/M4A.
     // JAudiotagger is the JVM tag library: pure Java, reads Vorbis comments,

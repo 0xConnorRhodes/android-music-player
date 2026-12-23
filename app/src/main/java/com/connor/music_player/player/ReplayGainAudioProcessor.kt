@@ -32,22 +32,30 @@ class ReplayGainAudioProcessor : BaseAudioProcessor() {
     private var inputEncoding: Int = C.ENCODING_PCM_16BIT
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
+        AudioPathProbe.processorConfigureCalls.incrementAndGet()
+        AudioPathProbe.processorInputFormat =
+            "sr=${inputAudioFormat.sampleRate} ch=${inputAudioFormat.channelCount} enc=${inputAudioFormat.encoding}"
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT &&
             inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT
         ) {
             return AudioProcessor.AudioFormat.NOT_SET
         }
         inputEncoding = inputAudioFormat.encoding
-        return AudioProcessor.AudioFormat(
+        val outputFormat = AudioProcessor.AudioFormat(
             inputAudioFormat.sampleRate,
             inputAudioFormat.channelCount,
             C.ENCODING_PCM_16BIT
         )
+        AudioPathProbe.processorOutputFormat =
+            "sr=${outputFormat.sampleRate} ch=${outputFormat.channelCount} enc=${outputFormat.encoding}"
+        return outputFormat
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
         val remaining = inputBuffer.remaining()
         if (remaining == 0) return
+        AudioPathProbe.processorInputCalls.incrementAndGet()
+        AudioPathProbe.processorInputBytes.addAndGet(remaining.toLong())
         val gain = ReplayGainState.linearGain
         inputBuffer.order(ByteOrder.LITTLE_ENDIAN)
         if (inputEncoding == C.ENCODING_PCM_FLOAT) {
@@ -60,6 +68,7 @@ class ReplayGainAudioProcessor : BaseAudioProcessor() {
                 i++
             }
             output.flip()
+            AudioPathProbe.processorOutputBytes.addAndGet(output.remaining().toLong())
         } else {
             val output = replaceOutputBuffer(remaining)
             while (inputBuffer.hasRemaining()) {
@@ -69,6 +78,7 @@ class ReplayGainAudioProcessor : BaseAudioProcessor() {
                 output.putShort(scaled.toShort())
             }
             output.flip()
+            AudioPathProbe.processorOutputBytes.addAndGet(output.remaining().toLong())
         }
     }
 }

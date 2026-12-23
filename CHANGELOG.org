@@ -1,4 +1,5 @@
 * Unreleased (v44)
+- FLAC songs now play on devices whose codec list has no FLAC decoder (the MediaPad is one: it ships a FLAC encoder only). On such a device every FLAC track was left unselected and played in silence while the player reported playing. The app now carries a FLAC decoder as a fallback for exactly that case; devices with a platform FLAC decoder keep using it. Playback diagnostics in the telemetry file now record the audio path (decoder, track selection, and how much audio reaches the output stage), so a silent track leaves evidence of where it stopped.
 - Settings import file picker now requests all file types so a valid settings file is selectable on the tablet picker. Import validation still rejects a non-JSON file and a file for a different app without changing any setting, and the raw error is shown.
 
 * Downloads run in a background queue, with a Downloads section in Settings

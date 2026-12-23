@@ -13,7 +13,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * The preamp range is -25 to +15 dB everywhere: the store clamps on
+ * The preamp range is -30 to +15 dB everywhere: the store clamps on
  * write and on read, so a value outside the range (an old preset, an
  * imported bundle) can never reach the slider out of bounds.
  */
@@ -39,19 +39,28 @@ class PreampRangeTest {
     }
 
     @Test
-    fun writesOutsideTheRangeAreClamped() {
+    fun minus30IsStoredUnchanged() {
         val store = SettingsStore(context(), PlainCipher())
         store.setPreampWithDb(-30f)
+        store.setPreampWithoutDb(-30f)
+        assertEquals(-30f, store.preampWithDb.value, 0.0f)
+        assertEquals(-30f, store.preampWithoutDb.value, 0.0f)
+    }
+
+    @Test
+    fun writesOutsideTheRangeAreClamped() {
+        val store = SettingsStore(context(), PlainCipher())
+        store.setPreampWithDb(-35f)
         store.setPreampWithoutDb(20f)
-        assertEquals(-25f, store.preampWithDb.value, 0.0f)
+        assertEquals(-30f, store.preampWithDb.value, 0.0f)
         assertEquals(15f, store.preampWithoutDb.value, 0.0f)
     }
 
     @Test
     fun storedValueOutsideTheRangeIsClampedOnRead() {
         context().getSharedPreferences("settings", Context.MODE_PRIVATE)
-            .edit().putFloat("preampWithDb", -30f).commit()
+            .edit().putFloat("preampWithDb", -35f).commit()
         val store = SettingsStore(context(), PlainCipher())
-        assertEquals(-25f, store.preampWithDb.value, 0.0f)
+        assertEquals(-30f, store.preampWithDb.value, 0.0f)
     }
 }

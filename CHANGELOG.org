@@ -372,7 +372,7 @@ only exists with artwork.
 * Playlist detail rows play when tapped after a cold start (v19)
 
 Opening a playlist right after launching the app (Recently Added
-was the one Connor hit) showed its tracks as plain file names,
+was the affected case) showed its tracks as plain file names,
 and tapping them did nothing. The playlist detail screen read
 its tracks out of the library store without subscribing to it:
 the screen composed from the instantly loaded playlist snapshot
@@ -398,7 +398,7 @@ plays a tapped row.
 
 * v18: mini player bar is 20% shorter
 
-The v16 mini player bar was taller than Connor wants. Its row is
+The v16 mini player bar was too tall. Its row is
 91dp, down from 114dp (20% shorter). The album art scales with
 it, 84dp to 67dp, and the play/pause button is a 58dp tap target
 (the 36dp icon is unchanged). Content stays vertically centered.
@@ -605,14 +605,14 @@ every posture.
 
 The stacked player page's bottom breathing room under the transport
 row went 12dp → 24dp (the row sat too close to the screen's bottom
-edge). PROVISIONAL: pending Connor's sign-off on the screenshot in
+edge). PROVISIONAL: pending sign-off on the screenshot in
 /server/phone/sync/data/music-player-bottom-controls/. The side-by-side
 pane keeps 12dp (its controls are centered, not at the edge).
 
 * e2e: 08/09/10 can no longer leak test playlists into production
 
 08-cold-start's fixtures (Cold Start Mix, Cloud Arrives) kept landing
-in the production infra-music_player database and syncing to Connor's
+in the production infra-music_player database and syncing to the
 phone: 8 pairs accumulated. 08's cleanup deleted the scratch DB and
 removed the sync-isolation marker but left the fixtures in the AVD's
 local playlist store, and 09/10 (next in the suite, no marker of their
@@ -791,7 +791,7 @@ deliberately unpersisted, so no saved repeat-off preference can exist
 to migrate; and if an off state is somehow active when the button is
 tapped, the tap lands on repeat all, so the button can never produce
 repeat off. The Muse remote's explicit set_repeat command (which can
-still set off on request) is a separate entry point and unchanged.
+still set off when a command names it) is a separate entry point and unchanged.
 ReplayGain context selection is untouched - it keys off the active
 mode, and both remaining modes behave exactly as before.
 
@@ -812,7 +812,7 @@ playlists popped in. Three bugs compounded: the UI could not tell
 "not loaded yet" from "genuinely empty", so an empty list rendered the
 "No playlists yet" note while the startup sync was still in flight; the
 local store file was written with a plain truncating write, so a kill
-mid-persist (Connor's phone gets killed a lot) left =playlists.json=
+mid-persist (the phone gets killed a lot) left =playlists.json=
 empty until the first reconcile rebuilt it from CouchDB; and
 App.onCreate ran the whole folder walk BEFORE the playlist sync, so
 even that rebuild waited behind the entire scan.
@@ -852,7 +852,7 @@ playlists can no longer reach production data: a debug build reads
 =files/e2e_couch_db= and targets that scratch database instead (the
 notes app's e2e_no_sync pattern; release builds ignore the marker), so
 08 creates and deletes =infra-music_player_e2e= and never touches
-Connor's real playlists. Unit tests cover the persistence round-trip,
+the real playlists. Unit tests cover the persistence round-trip,
 snapshot recovery, corrupt-file safety, and the loaded gate (including
 the offline and failed-network paths in SyncEngine).
 
@@ -877,7 +877,7 @@ result document to infra-music_player (id =command:<command_id>={status:
 started|failed, reason, device, receivedVia: muse_launcher}); the phone
 offline queues it verbatim and flushes on the next open or command, so a
 late result can still land. A failed command also posts a notification
-with the raw reason (Connor's no-sanitized-errors rule). USE_FULL_SCREEN_
+with the raw reason (the no-sanitized-errors rule). USE_FULL_SCREEN_
 INTENT left the app - the full-screen fallback now belongs to Muse
 Launcher, which posts it under its own grant, so the v3 FSI-permission
 banner is gone too. Transport controls stay reachable through the
@@ -950,7 +950,7 @@ banner read in both folded and unfolded postures.
 
 * v2: SAF folder picker replaces all-files access, swipeable tabs, mini player hides under the full player, new icon
 
-Storage access, at Connor's request: v1 held MANAGE_EXTERNAL_STORAGE
+Storage access: v1 held MANAGE_EXTERNAL_STORAGE
 (all-files access) and read the music folder by raw path. v2 removes
 the permission from the manifest entirely and uses the audiobook
 player pattern instead. The app asks once for a folder through the
@@ -977,7 +977,7 @@ to choose the music folder the player may read.") that opens the
 picker. Picking the folder once is the whole upgrade step; the
 persisted library index re-links on the first scan (v1 entries carry
 no content URI, so each file is parsed once more), and the old
-all-files grant is simply never requested again. The same banner
+all-files grant is simply never used again. The same banner
 returns if the persisted grant is ever revoked.
 
 Tabs: the four main tabs are now pages of a HorizontalPager synced
@@ -994,14 +994,14 @@ because the drag stream runs through the bar. The drag-linked
 expand and collapse gestures and the configurable dismiss distance
 are unchanged.
 
-Icon: Connor picked mockup D from the generated set. The
+Icon: mockup D from the generated set. The
 Podcasts-derived v1 icon is replaced by a solid black eighth note
 with two concentric sound arcs at the flag's upper right, strictly
 black on white: a vector foreground over a white background
 drawable, with the monochrome (themed icon) variant using the same
 foreground.
 
-Notifications, at Connor's report from his phone: v1's playback
+Notifications: v1's playback
 service hand-posted a plain ongoing "Music Player" notification
 from onStartCommand (it existed to satisfy the foreground-service
 start window on the push path). It suppressed Media3's notification
@@ -1019,8 +1019,7 @@ startForegroundService pre-start stays, as the audio-focus
 circle-breaker for push-woken playback; the started service now
 posts Media3's media notification instead of the plain one.
 
-Status bar insets, at Connor's report with a screenshot from
-search: the full player's top bar (the queue context label and its
+Status bar insets, from the search screenshot: the full player's top bar (the queue context label and its
 chevron, "Search results" in his shot) and the search overlay's
 search bar both drew under the status bar, overlapping the clock.
 The player panes now sit inside a statusBarsPadding container (the
@@ -1056,7 +1055,7 @@ overlay and the player for the insets check.
 
 A new app: a player for the synced music folder only (MediaStore is
 never touched), built on the Podcasts architecture. Design was settled
-with Connor across two grilling rounds on 2026-11-12; the mockup lives
+across two grilling rounds on 2026-11-12; the mockup lives
 in the Music Player Mockup space.
 
 Library: the app scans the configured music root (default
@@ -1077,8 +1076,7 @@ track queues the list it came from (context queue) with the usual
 Play next / Play last, long-press drag reorder, and swipe to remove
 on top. Plain track transitions: no gapless, no crossfade. Repeat one
 is the default state at every launch (deliberately not persisted;
-Connor's usual listening is one song on repeat until he picks
-another), and the repeat control cycles repeat one, repeat all, off.
+the usual listening is one song on repeat until another is picked), and the repeat control cycles repeat one, repeat all, off.
 No playback speed control, no Android Auto.
 
 Player UI: the player is an overlay, not a nav destination. The mini
@@ -1120,8 +1118,8 @@ gain falls back to the other; none at all means no gain. Two preamps
 the effective gain at -20*log10(peak) with the peak matching the gain
 used; a missing peak counts as 1.0. Gain is applied by a custom
 Media3 AudioProcessor scaling PCM, with a hard clamp as backstop.
-As of this release none of Connor's 387 library files carry
-ReplayGain tags; the app is built so files he tags later just work.
+As of this release none of the 387 library files carry
+ReplayGain tags; the app is built so tagged files just work.
 
 the agent remote control: UnifiedPush built into the player (ntfy
 distributor), the shared signed-push format. Commands are Ed25519-signed JSON

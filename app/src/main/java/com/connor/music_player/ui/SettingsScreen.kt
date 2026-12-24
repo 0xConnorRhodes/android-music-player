@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import com.connor.music_player.App
 import com.connor.music_player.data.ConnectionTest
 import com.connor.music_player.data.SettingsStore
+import com.connor.music_player.tags.ReplayGain
 import com.connor.music_player.tags.ReplayGainMode
 import kotlinx.coroutines.launch
 
@@ -161,9 +162,9 @@ fun SettingsScreen(
             Spacer(Modifier.height(16.dp))
             SettingHeading("Remote control")
             SettingNote(
-                "the agent controls this player through Muse Launcher intents " +
-                    "(result docs land in the same CouchDB database). " +
-                    "Device: ${app.settings.deviceName}."
+                "the Muse app, set as this phone's assistant, controls this " +
+                    "player through standard media commands (play from search, " +
+                    "transport, now playing). Device: ${app.settings.deviceName}."
             )
 
             ImportSection(pendingUri = pendingImportUri)
@@ -350,6 +351,44 @@ fun SettingsScreen(
                 )
             }
 
+            DownloadsQueueSection()
+            Text(
+                "Downloads run in the background, one track at a time. " +
+                    "On a metered connection a queued download waits " +
+                    "for Wi-Fi unless you tap Download now on it.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp)
+            )
+
+            Spacer(Modifier.height(16.dp))
+            SettingHeading("Local diagnostics")
+            SettingNote(
+                "Append app events and crash records to a file in the " +
+                    "app's own storage, so a problem away from a computer " +
+                    "still leaves a record you can send. Nothing leaves " +
+                    "the device. Off by default."
+            )
+            val diagnosticsOn by app.settings.diagnosticsEnabled.collectAsState()
+            Row(verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().clickable {
+                    app.settings.setDiagnosticsEnabled(!diagnosticsOn)
+                }) {
+                Text("Enable diagnostics", Modifier.weight(1f))
+                Switch(checked = diagnosticsOn,
+                    onCheckedChange = { app.settings.setDiagnosticsEnabled(it) })
+            }
+            if (diagnosticsOn) {
+                Text(
+                    "Diagnostics file: " +
+                        java.io.File(app.telemetry.diagnosticsDir, "telemetry/events.jsonl").path +
+                        " (crashes: " +
+                        java.io.File(app.telemetry.diagnosticsDir, "last_crash.json").path + ")",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
             Spacer(Modifier.height(16.dp))
             SettingHeading("Library")
             SettingNote(
@@ -405,8 +444,8 @@ private fun PreampRow(label: String, value: Float, onChange: (Float) -> Unit) {
         Slider(
             value = value,
             onValueChange = { onChange((it * 2).toInt() / 2f) },
-            valueRange = -15f..15f,
-            steps = 59,
+            valueRange = ReplayGain.PREAMP_MIN_DB..ReplayGain.PREAMP_MAX_DB,
+            steps = 89,
             modifier = Modifier.fillMaxWidth()
         )
     }

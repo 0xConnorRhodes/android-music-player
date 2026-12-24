@@ -83,6 +83,28 @@ class SettingsImportTest {
     }
 
     @Test
+    fun rejectedFilesChangeNoSetting() {
+        val s = store()
+        val seed = SettingsImport.parse(bundle("\"Server URL\": \"https://db.example.com\""))
+        SettingsImport.apply(seed, s)
+        assertEquals("https://db.example.com", s.couchUrl.value)
+        try {
+            SettingsImport.parse("this is not json")
+            fail("expected InvalidBundleException for non-JSON file")
+        } catch (expected: InvalidBundleException) {
+        }
+        try {
+            SettingsImport.parse(bundle("\"Server URL\": \"https://evil.example.com\"", appId = "com.connor.notes"))
+            fail("expected WrongAppException for other app bundle")
+        } catch (expected: WrongAppException) {
+            assertEquals("com.connor.notes", expected.bundleAppId)
+        }
+        assertEquals("https://db.example.com", s.couchUrl.value)
+        assertEquals(SettingsStore.DEFAULT_SYNC_DB, s.couchDbName.value)
+        assertEquals("", s.couchUser.value)
+    }
+
+    @Test
     fun applyWritesTheSameStoreTheSettingsPageUses() {
         val s = store()
         val parsed = SettingsImport.parse(
@@ -129,6 +151,7 @@ class SettingsImportTest {
             "Password" to "pw-123",
             "Music server URL" to " https://srv.example.com ",
             "Music server token" to "tok-123",
+            "Diagnostics enabled" to " true ",
         )
         val parsed = SettingsImport.parse(
             bundle(inputs.entries.joinToString(",") { "\"${it.key}\": \"${it.value}\"" })
@@ -155,19 +178,38 @@ class SettingsImportTest {
         "Password" -> s.couchPassword.value
         "Music server URL" -> s.serverUrl.value
         "Music server token" -> s.serverToken.value
+        "Diagnostics enabled" -> s.diagnosticsEnabled.value.toString()
         else -> throw AssertionError(
             "FIELD_SECTIONS declares \"$name\" but the test cannot read it back."
         )
     }
 
     @Test
+    fun diagnosticsToggleRoundTripsThroughImport() {
+        val s = store()
+        // A JSON boolean in the bundle parses to the string "true".
+        val on = SettingsImport.parse(bundle("\"Diagnostics enabled\": true"))
+        assertEquals(listOf("Diagnostics enabled"), SettingsImport.apply(on, s))
+        assertTrue(s.diagnosticsEnabled.value)
+        // The value survives a store rebuild, like the settings page toggle.
+        assertTrue(store().diagnosticsEnabled.value)
+        val off = SettingsImport.parse(bundle("\"Diagnostics enabled\": false"))
+        assertEquals(listOf("Diagnostics enabled"), SettingsImport.apply(off, s))
+        assertTrue(!s.diagnosticsEnabled.value)
+        // A value that is not a plain boolean applies nothing.
+        val bad = SettingsImport.parse(bundle("\"Diagnostics enabled\": \"yes\""))
+        assertEquals(emptyList<String>(), SettingsImport.apply(bad, s))
+        assertTrue(!s.diagnosticsEnabled.value)
+    }
+
+    @Test
     fun fieldSectionsCoverEveryKnownField() {
         assertEquals(
-            setOf("Server URL", "Database", "Username", "Password", "Music server URL", "Music server token"),
+            setOf("Server URL", "Database", "Username", "Password", "Music server URL", "Music server token", "Diagnostics enabled"),
             SettingsImport.FIELD_SECTIONS.keys,
         )
         assertEquals(
-            setOf("Playback sync", "Server"),
+            setOf("Playback sync", "Server", "Local diagnostics"),
             SettingsImport.FIELD_SECTIONS.values.toSet(),
         )
     }

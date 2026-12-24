@@ -137,7 +137,7 @@ fun ImportSection(pendingUri: String? = null) {
             modifier = Modifier
                 .clickable {
                     picker.launch(
-                        arrayOf("application/json", "text/plain", "application/octet-stream")
+                        arrayOf("*/*")
                     )
                 }
                 .padding(vertical = 8.dp, horizontal = 4.dp),
@@ -236,7 +236,7 @@ fun ImportSection(pendingUri: String? = null) {
             modifier = Modifier
                 .clickable {
                     picker.launch(
-                        arrayOf("application/json", "text/plain", "application/octet-stream")
+                        arrayOf("*/*")
                     )
                 }
                 .padding(vertical = 8.dp, horizontal = 4.dp),

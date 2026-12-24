@@ -3,6 +3,7 @@ package com.connor.music_player.data
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
+import com.connor.music_player.tags.ReplayGain
 import com.connor.music_player.tags.ReplayGainMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -34,20 +35,31 @@ class SettingsStore(context: Context, cipher: SecretCipher = KeystoreCipher()) {
         prefs.edit { putString(KEY_RG_MODE, mode.name) }
     }
 
-    /** Preamp (dB) added when a ReplayGain gain exists. Default 0. */
-    private val _preampWithDb = MutableStateFlow(prefs.getFloat(KEY_PREAMP_WITH, 0f))
+    /** Preamp (dB) added when a ReplayGain gain exists. Default 0.
+     * Values are clamped to the preamp range on read and on write, so a
+     * stored value outside the range can never reach the slider or the
+     * gain path out of bounds. */
+    private val _preampWithDb = MutableStateFlow(
+        prefs.getFloat(KEY_PREAMP_WITH, 0f)
+            .coerceIn(ReplayGain.PREAMP_MIN_DB, ReplayGain.PREAMP_MAX_DB)
+    )
     val preampWithDb: StateFlow<Float> = _preampWithDb
     fun setPreampWithDb(db: Float) {
-        _preampWithDb.value = db
-        prefs.edit { putFloat(KEY_PREAMP_WITH, db) }
+        val clamped = db.coerceIn(ReplayGain.PREAMP_MIN_DB, ReplayGain.PREAMP_MAX_DB)
+        _preampWithDb.value = clamped
+        prefs.edit { putFloat(KEY_PREAMP_WITH, clamped) }
     }
 
     /** Preamp (dB) applied when a track has no ReplayGain tags. Default 0. */
-    private val _preampWithoutDb = MutableStateFlow(prefs.getFloat(KEY_PREAMP_WITHOUT, 0f))
+    private val _preampWithoutDb = MutableStateFlow(
+        prefs.getFloat(KEY_PREAMP_WITHOUT, 0f)
+            .coerceIn(ReplayGain.PREAMP_MIN_DB, ReplayGain.PREAMP_MAX_DB)
+    )
     val preampWithoutDb: StateFlow<Float> = _preampWithoutDb
     fun setPreampWithoutDb(db: Float) {
-        _preampWithoutDb.value = db
-        prefs.edit { putFloat(KEY_PREAMP_WITHOUT, db) }
+        val clamped = db.coerceIn(ReplayGain.PREAMP_MIN_DB, ReplayGain.PREAMP_MAX_DB)
+        _preampWithoutDb.value = clamped
+        prefs.edit { putFloat(KEY_PREAMP_WITHOUT, clamped) }
     }
 
     // ---- server settings, entered once in Settings -----------------------
@@ -136,6 +148,18 @@ class SettingsStore(context: Context, cipher: SecretCipher = KeystoreCipher()) {
         prefs.edit { putString("serverToken", cipher.encrypt(token)) }
     }
 
+    // --- Diagnostics logging (local-only telemetry) ---
+
+    /** Gates everything the telemetry/logging code writes to disk
+     *  (Telemetry). Default OFF; while off, no diagnostics file is
+     *  written and the crash handler changes nothing. */
+    private val _diagnosticsEnabled = MutableStateFlow(prefs.getBoolean(KEY_DIAGNOSTICS, false))
+    val diagnosticsEnabled: StateFlow<Boolean> = _diagnosticsEnabled
+    fun setDiagnosticsEnabled(enabled: Boolean) {
+        _diagnosticsEnabled.value = enabled
+        prefs.edit { putBoolean(KEY_DIAGNOSTICS, enabled) }
+    }
+
     var downloadEverything: Boolean
         get() = prefs.getBoolean("downloadEverything", false)
         set(v) { prefs.edit { putBoolean("downloadEverything", v) } }
@@ -155,6 +179,7 @@ class SettingsStore(context: Context, cipher: SecretCipher = KeystoreCipher()) {
         private const val KEY_PREAMP_WITH = "preampWithDb"
         private const val KEY_PREAMP_WITHOUT = "preampWithoutDb"
         private const val KEY_DEVICE_NAME = "deviceName"
+        private const val KEY_DIAGNOSTICS = "diagnosticsEnabled"
         const val DEFAULT_SYNC_DB = "infra-music_player"
         private const val KEY_COUCH_URL = "couchUrl"
         private const val KEY_COUCH_DB = "couchDbName"

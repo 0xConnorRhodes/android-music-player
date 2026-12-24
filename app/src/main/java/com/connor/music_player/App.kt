@@ -7,6 +7,8 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.SystemClock
 import com.connor.music_player.data.DownloadEngine
+import com.connor.music_player.data.MusicDownloadQueue
+import com.connor.music_player.data.NetworkGate
 import com.connor.music_player.data.DownloadStore
 import com.connor.music_player.data.LibraryStore
 import com.connor.music_player.data.ManifestTrack
@@ -16,6 +18,7 @@ import com.connor.music_player.data.PlaylistStore
 import com.connor.music_player.data.QueueStore
 import com.connor.music_player.data.SettingsStore
 import com.connor.music_player.player.PlayerConnection
+import com.connor.music_player.telemetry.Telemetry
 import com.connor.music_player.sync.CatalogSyncWorker
 import com.connor.music_player.sync.CouchApi
 import com.connor.music_player.sync.SyncConfig
@@ -32,9 +35,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import okhttp3.OkHttpClient
 import java.util.UUID
-import java.util.concurrent.TimeUnit
 
 class App : Application() {
 
@@ -49,6 +50,8 @@ class App : Application() {
 
     lateinit var settings: SettingsStore
         private set
+    lateinit var telemetry: Telemetry
+        private set
     lateinit var library: LibraryStore
         private set
     lateinit var playlists: PlaylistStore
@@ -56,6 +59,11 @@ class App : Application() {
     lateinit var queue: QueueStore
         private set
     lateinit var downloads: DownloadStore
+        private set
+    /** The background download queue (Movie Player pattern): the
+     *  catalog sync plans and enqueues on it, the Settings Downloads
+     *  section observes it, and its engine is the only downloader. */
+    lateinit var downloadQueue: MusicDownloadQueue
         private set
     lateinit var player: PlayerConnection
         private set
@@ -69,24 +77,6 @@ class App : Application() {
 
     fun clearDeleteError() {
         _deleteError.value = null
-    }
-
-    /** SystemClock.elapsedRealtime() when App.onCreate began. RemoteCommandActivity
-     *  compares its own start against this for the ack doc's cold/warm
-     *  indicator (process woken by the command vs already running). */
-    var startedElapsedMs: Long = 0
-        private set
-
-    /** Connect 3s / read 5s: dedicated to command result + receipt-ack
-     *  writes so a stalled network fails fast, queues the doc, and lets
-     *  the command activity finish instead of holding it up to 30s on
-     *  the shared client's timeouts. Everything else (playlist/catalog/
-     *  now-playing sync) keeps the shared 10s/20s client. */
-    val resultHttpClient: OkHttpClient by lazy {
-        OkHttpClient.Builder()
-            .connectTimeout(3, TimeUnit.SECONDS)
-            .readTimeout(5, TimeUnit.SECONDS)
-            .build()
     }
 
     private var nowPlayingPublishJob: Job? = null
@@ -113,7 +103,6 @@ class App : Application() {
                 android.os.StrictMode.VmPolicy.Builder().detectAll().penaltyLog().build()
             )
         }
-        startedElapsedMs = SystemClock.elapsedRealtime()
         instance = this
 
         // JAudiotagger logs verbosely through java.util.logging; silence it.
@@ -121,10 +110,39 @@ class App : Application() {
             java.util.logging.Level.OFF
 
         settings = SettingsStore(this)
+        telemetry = Telemetry(this) { settings.diagnosticsEnabled.value }
+        installCrashHandler()
+        telemetry.event(
+            "app_start",
+            mapOf(
+                "appVersion" to BuildConfig.VERSION_NAME,
+                "appVersionCode" to BuildConfig.VERSION_CODE,
+                "androidRelease" to (android.os.Build.VERSION.RELEASE ?: ""),
+                "sdkInt" to android.os.Build.VERSION.SDK_INT,
+                "manufacturer" to (android.os.Build.MANUFACTURER ?: ""),
+                "model" to (android.os.Build.MODEL ?: ""),
+                "serverConfigured" to settings.serverConfigured(),
+                "syncConfigured" to settings.syncConfigured(),
+            ),
+        )
+        maybeForceTestCrash()
         library = LibraryStore(this)
         playlists = PlaylistStore(this)
         queue = QueueStore(this)
         downloads = DownloadStore(this)
+        downloadQueue = MusicDownloadQueue(
+            context = this,
+            clientProvider = {
+                if (settings.serverConfigured()) {
+                    MusicServerClient(settings.serverUrl.value, settings.serverToken.value)
+                } else null
+            },
+            store = downloads,
+            library = library,
+            settings = settings,
+            networkAllowed = { isUnmeteredConnection() }
+        )
+        downloadQueue.kick()
         player = PlayerConnection(
             appContext = this,
             settings = settings,
@@ -163,8 +181,7 @@ class App : Application() {
             queue = queue,
             player = player,
             deviceName = { settings.deviceName },
-            online = { isOnline() && settings.syncConfigured() },
-            resultApi = CouchApi(client = resultHttpClient, config = syncConfig)
+            online = { isOnline() && settings.syncConfigured() }
         )
 
         applicationScope.launch {
@@ -177,9 +194,6 @@ class App : Application() {
             sync.syncPlaylists()
             syncCatalogAndDownloads()
             reconcileDeleteRequests()
-        }
-        applicationScope.launch {
-            com.connor.music_player.remote.RemoteResults.flushPending(this@App)
         }
         // A safety net only: a WorkManager scheduling failure (e.g. no
         // initializer under Robolectric) must never take the app down.
@@ -211,7 +225,7 @@ class App : Application() {
      * caller is on. Several callers launch from Compose scopes on
      * the main thread (the main screen and Settings), and the
      * pipeline does blocking network, disk, hashing, and index work
-     * plus the download run, so it must never run on the caller's
+     * plus the download planning, so it must never run on the caller's
      * thread. The public entry point shifts dispatchers itself
      * instead of trusting each call site to do it.
      */
@@ -227,6 +241,7 @@ class App : Application() {
             val inner = SystemClock.elapsedRealtime()
             if (!force && inner - lastCatalogSyncElapsedMs < 15_000) return
             _catalogSyncing.value = true
+            telemetry.event("catalog_sync_start", mapOf("force" to force))
             try {
                 val client = MusicServerClient(
                     settings.serverUrl.value, settings.serverToken.value
@@ -255,19 +270,34 @@ class App : Application() {
                 sync.publishCatalog(scan, rootLabel = "server " + settings.serverUrl.value)
                 sync.syncPlaylists()
                 lastCatalogSyncElapsedMs = SystemClock.elapsedRealtime()
+                telemetry.event(
+                    "catalog_sync_ok",
+                    mapOf("tracks" to scan.tracks.size),
+                )
+                telemetry.event("downloads_sync_start")
+                // Plan and enqueue only: the queue downloads in the
+                // background and this sync returns without waiting,
+                // so a Download everything run can no longer hold
+                // the catalog sync (or the caller's thread) hostage.
                 DownloadEngine.syncDownloads(
-                    context = this,
-                    client = client,
                     manifest = manifest,
-                    library = library,
                     settings = settings,
-                    downloads = downloads
+                    downloads = downloads,
+                    queue = downloadQueue
                 )
             } catch (e: Exception) {
                 // Offline or a bad server address: the cached catalog
                 // stays authoritative for browsing; the next trigger
                 // retries. The raw error is in logcat.
                 android.util.Log.w("MusicPlayer", "catalog sync failed", e)
+                telemetry.event(
+                    "catalog_sync_failed",
+                    mapOf(
+                        "exception" to e.javaClass.name,
+                        "message" to (e.message ?: ""),
+                        "stack" to e.stackTraceToString(),
+                    ),
+                )
             } finally {
                 _catalogSyncing.value = false
             }
@@ -320,6 +350,8 @@ class App : Application() {
      * rebuilds the catalog and art from the server manifest.
      */
     fun deleteAllLocalMusic() {
+        downloadQueue.records.value.map { it.relPath }
+            .forEach { downloadQueue.forget(it) }
         downloads.deleteAll()
         library.clearCatalog()
     }
@@ -387,12 +419,61 @@ class App : Application() {
         if (needsRescan) syncCatalogAndDownloads(force = true)
     }
 
+    /** Crash capture, Movie Player / Podcasts shape: while diagnostics
+     *  are on, the crash record is written synchronously before the
+     *  previous handler runs, so a crash that kills the app still
+     *  leaves last_crash.json behind. While off, Telemetry.reportCrash
+     *  writes nothing and this handler changes nothing. */
+    private fun installCrashHandler() {
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            runCatching { telemetry.reportCrash(thread, throwable) }
+            previous?.uncaughtException(thread, throwable)
+        }
+    }
+
+    /** Debug builds only, the e2e-marker pattern: a force_test_crash
+     *  file in the app's files directory makes the next launch throw
+     *  once (the marker is deleted first), so the diagnostics crash
+     *  capture can be verified on a device or emulator. Release builds
+     *  ignore the marker entirely. */
+    private fun maybeForceTestCrash() {
+        if (!BuildConfig.DEBUG) return
+        val marker = java.io.File(filesDir, "force_test_crash")
+        if (marker.isFile) {
+            marker.delete()
+            throw RuntimeException("test crash for diagnostics verification")
+        }
+    }
+
     private fun scheduleNowPlayingPublish() {
+        player.nowPlaying.value?.let { np ->
+            telemetry.event(
+                "playback",
+                mapOf(
+                    "title" to np.title,
+                    "artist" to np.artist,
+                    "isPlaying" to np.isPlaying,
+                ),
+            )
+        }
         nowPlayingPublishJob?.cancel()
         nowPlayingPublishJob = applicationScope.launch {
             delay(1_000)
             sync.publishNowPlaying()
         }
+    }
+
+    /** True only on an unmetered connection (Wi-Fi in practice):
+     *  the gate for background downloads. A queued record waits for
+     *  Wi-Fi instead of using mobile data (sess-8ee962e91b8a's rule,
+     *  carried into the queue as its waiting state). Playing a track
+     *  over the network does not use this; it is Connor's own action
+     *  in the moment. */
+    private fun isUnmeteredConnection(): Boolean {
+        val cm = getSystemService(ConnectivityManager::class.java) ?: return false
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+        return NetworkGate.allowsBackgroundData(caps, cm.isActiveNetworkMetered)
     }
 
     private fun isOnline(): Boolean {

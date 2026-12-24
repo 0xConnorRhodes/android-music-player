@@ -64,10 +64,9 @@ android {
         // No credentials are baked into the build: the CouchDB sync
         // connection is entered on device in Settings (see
         // SettingsStore), and nothing here names a server.
-        // Remote commands arrive as Muse Launcher intent firings into
-        // .remote.RemoteCommandActivity (v4). The old /music command
-        // backend (SERVER_API_BASE + its x-music-token) and the Ed25519
-        // command-signing public key went with the UnifiedPush path.
+        // External play requests arrive as standard media
+        // play-from-search intents into .media.PlayFromSearchActivity.
+        // No gadget or launcher protocol is involved.
         // Content hash of the app source, passed by scripts/android-release
         // as -Papp.sourceHash. Baked into the APK so the release script can
         // verify the built APK matches the source it was invoked against.

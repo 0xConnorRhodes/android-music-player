@@ -1,13 +1,6 @@
 package com.connor.music_player.data
 
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
-import android.content.BroadcastReceiver
 import android.content.Context
-import android.content.Intent
-import android.os.Build
-import androidx.core.app.NotificationCompat
 import com.connor.music_player.tags.ReplayGainTags
 import org.json.JSONObject
 import java.io.File
@@ -66,15 +59,53 @@ class MusicServerClient(private val baseUrl: String, private val token: String) 
             )
         }
     }
-    /** Stream one track to a local file. [variant] fetches the manifest's
-     *  declared low-storage variant instead of the original. */
-    fun download(relPath: String, variant: Boolean, dest: File) {
+    /**
+     * Stream one track to a local file. [variant] fetches the manifest's
+     * declared low-storage variant instead of the original.
+     *
+     * The bytes land in a .part file and are renamed into place only
+     * when complete, so a partial file is never played. A partial left
+     * by an earlier attempt is resumed with a Range request when the
+     * server answers 206, and restarted when it answers 200 instead.
+     * [onProgress] reports (bytesDone, totalBytes) as bytes land.
+     * When [shouldContinue] turns false (pause, cancel, or the
+     * connection going metered) the transfer stops with
+     * [DownloadAbortedException] and the partial stays for a resume.
+     */
+    fun download(
+        relPath: String, variant: Boolean, dest: File,
+        onProgress: (Long, Long) -> Unit = { _, _ -> },
+        shouldContinue: () -> Boolean = { true },
+    ) {
         val q = URLEncoder.encode(relPath, "UTF-8")
-        val c = get("/api/app/audio?path=$q" + if (variant) "&variant=1" else "")
-        if (c.responseCode !in 200..299) error("HTTP ${c.responseCode}")
         dest.parentFile?.mkdirs()
         val part = File(dest.path + ".part")
-        c.inputStream.use { input -> part.outputStream().use { input.copyTo(it) } }
+        var offset = if (part.isFile) part.length() else 0L
+        val c = get("/api/app/audio?path=$q" + if (variant) "&variant=1" else "")
+        if (offset > 0) c.setRequestProperty("Range", "bytes=$offset-")
+        val code = c.responseCode
+        if (code !in 200..299) error("HTTP $code")
+        if (offset > 0 && code != 206) offset = 0L
+        val total = if (c.contentLengthLong >= 0) {
+            offset + c.contentLengthLong
+        } else -1L
+        onProgress(offset, total)
+        c.inputStream.use { input ->
+            java.io.FileOutputStream(part, offset > 0).use { out ->
+                val buffer = ByteArray(64 * 1024)
+                var done = offset
+                while (true) {
+                    if (!shouldContinue()) throw DownloadAbortedException()
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    out.write(buffer, 0, read)
+                    done += read
+                    onProgress(done, total)
+                }
+                out.flush()
+            }
+        }
+        if (!shouldContinue()) throw DownloadAbortedException()
         if (!part.renameTo(dest)) { part.copyTo(dest, overwrite = true); part.delete() }
     }
     /** Fetch a track's album art into the app-private art cache. */
@@ -93,6 +124,17 @@ class MusicServerClient(private val baseUrl: String, private val token: String) 
 }
 
 enum class TrackBadge { DOWNLOADED, CACHED, DOWNLOADING, NOT_DOWNLOADED }
+
+/** A download stopped on purpose (pause, cancel, or the connection
+ *  going metered). The .part file stays on disk for a later resume;
+ *  this is not a failure and carries no error text. */
+class DownloadAbortedException : Exception("download aborted")
+/** Whether a track row shows the downloaded marker: only for a
+ *  downloaded track, and never when Download everything is on
+ *  (every track is downloaded or will be, so the marker carries
+ *  no information). */
+fun downloadedMarkerVisible(badge: TrackBadge, downloadEverything: Boolean): Boolean =
+    badge == TrackBadge.DOWNLOADED && !downloadEverything
 
 /**
  * App-private storage for track audio: files/download/<relPath> holds
@@ -162,42 +204,6 @@ class DownloadStore(context: Context) {
     }
     fun deleteAll() { downloadsDir.deleteRecursively(); cacheDir.deleteRecursively() }
     fun deleteAllCache() { cacheDir.deleteRecursively(); cacheDir.mkdirs() }
-}
-
-/** The stream cache and the cancel broadcast: the engine listens on
- *  the package-internal action, the notification's Cancel button fires
- *  it. */
-class DownloadCancelReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) {
-        DownloadEngine.cancel()
-    }
-}
-
-object DownloadNotification {
-    const val ACTION_CANCEL = "com.connor.music_player.action.DOWNLOAD_CANCEL"
-    fun show(context: Context, done: Int, total: Int, cancel: Intent) {
-        val nm = context.getSystemService(NotificationManager::class.java)
-        if (Build.VERSION.SDK_INT >= 26) {
-            nm.createNotificationChannel(NotificationChannel("downloads", "Downloads",
-                NotificationManager.IMPORTANCE_LOW))
-        }
-        val pi = PendingIntent.getBroadcast(context, 7, cancel,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val n = NotificationCompat.Builder(context, "downloads")
-            .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle("Downloading music")
-            .setContentText("$done of $total")
-            .setProgress(total, done, total == 0)
-            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Cancel", pi)
-            .setOngoing(true).build()
-        nm.notify(7001, n)
-    }
-    fun clear(context: Context) =
-        context.getSystemService(NotificationManager::class.java).cancel(7001)
-
-    /** The cancel intent wired to [DownloadCancelReceiver]. */
-    fun cancelIntent(context: Context): Intent =
-        Intent(context, DownloadCancelReceiver::class.java).setAction(ACTION_CANCEL)
 }
 
 /** relPath of the track an audio URL points at (the `path` query

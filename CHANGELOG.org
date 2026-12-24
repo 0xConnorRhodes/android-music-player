@@ -7,13 +7,103 @@ from the main thread: the main screen and Settings. The download
 engine did its blocking network and disk work inline on that
 thread, one track after another, for the whole catalog.
 
-The sync pipeline and the download engine now shift to a
-background dispatcher themselves, so no caller can put them on
-the main thread. Downloads still run one track at a time and the
-finished files are unchanged. A test holds a download open on a
-slow server response and checks that the calling thread still
-answers during the run.
+Downloads now run in a background queue, and the sync pipeline
+shifts to a background dispatcher at its entry point, so no
+caller can put the pipeline on the main thread. Downloads still
+run one track at a time and the finished files are unchanged. A
+test holds a download open on a slow server response and checks
+that the sync returns without waiting for it.
 
+* Unreleased (v44)
+- The preamp sliders now go down to -30 dB instead of -25 dB. The maximum and the step size are unchanged, and a stored value of -25 still reads -25.
+- Settings import file picker now requests all file types so a valid settings file is selectable on the tablet picker. Import validation still rejects a non-JSON file and a file for a different app without changing any setting, and the raw error is shown.
+
+* Downloads run in a background queue, with a Downloads section in Settings
+
+Downloads no longer run inside the catalog sync. A persistent queue
+owns the work on the Movie Player pattern: one track at a time on a
+background dispatcher, per-track records with status, bytes done,
+total size, and error, partial files under a .part name renamed only
+when complete, and records that survive restarts (a record left
+downloading by a dead process resumes as queued). The catalog sync
+plans and enqueues, then returns without waiting. A foreground
+service owns the progress notification, with Pause and Cancel
+actions, and stops itself when the queue is idle. Settings gains a
+Downloads section listing every current record with its status and
+progress; failed records show their error text raw. The Wi-Fi-only
+rule is a per-record waiting state in the queue, with a Download now
+override per record. ReplayGain is still read off each finished
+file, and a storage-full failure still evicts the stream cache and
+retries once.
+* Deleting a song from the library no longer crashes the app
+
+Deleting a song crashed the app on devices running Android 7 or 7.1.
+The delete flow stamps its request and every playlist edit with a
+timestamp built from a date class that only exists on Android 8 and
+newer, and the app has no compatibility shim for it, so the call
+failed and took the app down. The timestamp is now built from a
+date class that exists on every Android version the app supports.
+A test now checks that no part of the app uses the newer date
+classes, so this crash cannot come back in another feature.
+* Downloaded tracks show a gray down-arrow instead of the word Downloaded
+
+Track rows no longer print the word Downloaded in blue next to the
+duration. A downloaded track shows a small gray downward arrow in
+that place instead, as a status glyph only: tapping and long-pressing
+the row work exactly as before, and the row still reports the
+downloaded state to accessibility services. Cached and Downloading
+tracks keep their text labels. When the Download everything setting
+is on, no downloaded marker is shown at all, because every track is
+downloaded or will be and the marker would carry no information.
+The change applies everywhere the shared track row is used: library
+lists, Recently Added, album and playlist track lists, and search
+results.
+* Preamp sliders now reach -25 dB
+
+Both preamp sliders in Settings, the one for tracks with ReplayGain
+tags and the one for tracks without, now go down to -25 dB. The top
+of the range stays at +15 dB. The gain applied during playback
+follows the slider over the whole new range. A stored preamp value
+outside the range is clamped to the nearest end when the app reads
+or writes it, so an old preset or an imported setting cannot break
+the Settings screen.
+* Settings import can set the Local diagnostics toggle
+
+The Local diagnostics toggle that shipped in v43 now also round-trips
+through settings import. A settings bundle can carry a "Diagnostics
+enabled" field with a plain true or false value. Importing it sets the
+toggle through the same store the settings page writes, so the value
+persists and takes effect the same way. A value that is not a plain
+true or false is skipped and changes nothing. The toggle itself, the
+diagnostics file, and the crash file are unchanged.
+
+* Muse Gadget support removed; the app works directly with the Muse app
+
+Muse Gadget support is removed. The Muse Launcher remote-command
+receiver, its command handling, and the result and receipt documents
+it wrote are gone, and the save-point branch
+muse-gadget-compatibility keeps the last gadget-capable state. The
+app now works directly with the Muse app as the phone assistant:
+a standard media play-from-search request resolves its query and
+focus (song, album, artist, or playlist) against the catalog and
+starts playback without opening the app UI, and the playback service
+exposes a complete media session with transport controls, seek, and
+now-playing metadata, so the Muse app media commands reach the
+player as they do against any standard media app. CouchDB sync,
+downloads and streaming, settings import, and playlists are
+unchanged. The Muse app has no queue-editing command, so remote
+queue control does not carry over.
+
+* Local diagnostics setting (v43)
+
+Settings gains a Local diagnostics section with a toggle that is off
+by default. When it is on, the app appends timestamped events about
+app start, catalog sync, downloads, and playback to a diagnostics
+file in the app's external files folder, and a crash writes its full
+stack trace to a crash file in the same folder before the app closes.
+Both files can be read and sent from a file manager without root.
+When the toggle is off, nothing is written and the crash handler
+changes nothing. Nothing is sent anywhere by the app.
 * The folder is gone: the catalog is the server manifest (v41)
 
 The app no longer scans a folder on the phone. The catalog is the

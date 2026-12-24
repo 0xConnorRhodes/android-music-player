@@ -35,10 +35,9 @@ private class MusicRenderersFactory(context: Context) : DefaultRenderersFactory(
  * Media3 playback service. Deliberately thin: the player and session are
  * created here, all state and policy live in PlayerConnection and the
  * stores. Started on demand by MediaController connections - including
- * from the remote command path: the launcher-fired command activity
- * runs in the foreground (where audio focus is granted and plain
- * startService is allowed; see remote/RemoteCommandActivity and the
- * v1 spike notes in the changelog).
+ * from the play-from-search path: that activity runs in the foreground
+ * (where audio focus is granted and plain startService is allowed; see
+ * media/PlayFromSearchActivity).
  *
  * The notification is Media3's own media notification (MediaStyle,
  * transport controls, artwork), provided by
@@ -85,6 +84,7 @@ class PlaybackService : MediaSessionService() {
         )
         mediaSession = MediaSession.Builder(this, player)
             .setSessionActivity(pendingIntent)
+            .setCallback(SessionCallback())
             .build()
         // Media3's media notification: MediaStyle with the player's
         // transport controls and the current track's metadata/artwork,
@@ -113,29 +113,40 @@ class PlaybackService : MediaSessionService() {
         super.onDestroy()
     }
 
+    /**
+     * Session callback: transport, seek, and volume commands from any
+     * controller (including the Muse app as the phone's assistant) are
+     * handled by the session's default command handling against the
+     * player; this callback only adds playback resumption, handing back
+     * the player's current items so a controller reconnecting after the
+     * process died can resume what was playing.
+     */
+    private inner class SessionCallback : MediaSession.Callback {
+        override fun onPlaybackResumption(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo
+        ): com.google.common.util.concurrent.ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            val player = session.player
+            val items = (0 until player.mediaItemCount).map { player.getMediaItemAt(it) }
+            val start = if (items.isEmpty()) 0 else player.currentMediaItemIndex
+            return com.google.common.util.concurrent.Futures.immediateFuture(
+                MediaSession.MediaItemsWithStartPosition(items, start, player.currentPosition)
+            )
+        }
+    }
+
     companion object {
         /**
-         * Start the playback service before touching the player. While
-         * the command hold runs the process is foreground, so a plain
-         * startService is legal - and it does NOT create a
-         * startForegroundService obligation that Media3 would only
-         * satisfy once playback actually runs. That obligation was the
-         * silent killer on the failure path: a command that could not
-         * start playback (focus denied) left it open and Android ANR-
-         * killed the process ~10s later, before the result report
-         * could land (2026-11-12, deny/asleep: record stuck at
-         * "sent", no ANR dialog shown for this type).
-         *
-         * The hold itself is what lets a push-woken process hold audio
-         * focus: Android's hardening DENIES focus requests from
-         * background apps (v1 spike logcat), an app with a running
-         * foreground service is a normal focus holder. Returns false
-         * when the platform refuses the start; the caller then falls
-         * back to the trampoline.
+         * Start the playback service before touching the player, from a
+         * foreground external entry point (the play-from-search
+         * activity), where a plain start is legal. startForegroundService
+         * stays as the fallback for any caller that is not foreground
+         * (e.g. a MediaController client connecting from the background).
+         * Returns false when the platform refuses the start.
          */
-        fun startForCommand(context: Context): Boolean = runCatching {
-            // The remote command activity runs in the foreground, so a
-            // plain start is allowed; startForegroundService stays as the
+        fun startForExternalPlay(context: Context): Boolean = runCatching {
+            // The play-from-search activity runs in the foreground, so
+            // a plain start is allowed; startForegroundService stays as the
             // fallback for any caller that is not (e.g. a MediaController
             // client connecting from the background).
             ContextCompat.startForegroundService(

@@ -86,8 +86,8 @@ class CouchApi(
 
     /** Outcome of one PUT request. [httpCode] set when a response came
      *  back, [error] carries the exception class/message otherwise. The
-     *  elapsed start/end feed the command trace (same elapsedRealtime
-     *  base as CommandTrace). */
+     *  elapsed start/end are elapsedRealtime stamps for callers that
+     *  time their writes. */
     data class PutAttempt(
         val ok: Boolean,
         val httpCode: Int?,

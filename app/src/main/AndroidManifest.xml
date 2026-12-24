@@ -4,6 +4,7 @@
 
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.INTERNET" />
@@ -46,24 +47,23 @@
             </intent-filter>
         </activity>
 
-        <!-- Remote command front door (since v4): Muse Launcher fires
-             this translucent trampoline with the gadget `intent` command.
-             Running as an activity puts the app in the foreground, where
-             Android grants audio focus (the old push path's spike
-             finding); finishes immediately after handing the command to
-             the executor.
-
-             Guarded by the shared signature-level Forge permission
-             (declared in Muse Launcher): only apps signed with the shared
-             Forge certificate can start a command. -->
+        <!-- Play-from-search front door: the Muse app, set as the
+             phone's default digital assistant, sends its media.play
+             command as a standard media play-from-search intent,
+             targeted at this app by package. A translucent trampoline
+             that resolves the query against the catalog and starts
+             playback without opening the app UI, then finishes. -->
         <activity
-            android:name=".remote.RemoteCommandActivity"
+            android:name=".media.PlayFromSearchActivity"
             android:exported="true"
-            android:permission="com.connor.forge.permission.REMOTE_COMMAND"
             android:excludeFromRecents="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar">
             <intent-filter>
-                <action android:name="com.connor.music_player.remote.COMMAND" />
+                <action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.MEDIA_SEARCH" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
@@ -87,11 +87,14 @@
             android:launchMode="singleTop"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
 
-        <!-- Download progress notification's Cancel button: a
-             package-internal broadcast the engine listens for. -->
-        <receiver
-            android:name=".data.DownloadCancelReceiver"
-            android:exported="false" />
+        <!-- Downloads foreground service (Movie Player pattern): owns
+             the progress notification and the process lifetime while
+             the download queue runs; the queue itself lives in
+             .data.MusicDownloadQueue. -->
+        <service
+            android:name=".data.DownloadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
 
     <service
             android:name=".player.PlaybackService"
@@ -102,9 +105,10 @@
             </intent-filter>
         </service>
 
-        <!-- Remote commands arrive as launcher-fired intents (see
-             .remote.RemoteCommandActivity); the app no longer registers
-             with any push distributor. -->
+        <!-- Playback is a standard Media3 media session (see
+             .player.PlaybackService): controllers, including the Muse
+             app as the phone's assistant, reach its transport controls,
+             seek, and now-playing metadata through the session. -->
 
     </application>
 </manifest>

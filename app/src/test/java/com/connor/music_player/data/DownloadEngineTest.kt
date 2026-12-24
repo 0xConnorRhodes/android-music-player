@@ -13,8 +13,6 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.RobolectricTestRunner
 import java.io.File
-import kotlinx.coroutines.asCoroutineDispatcher
-import kotlinx.coroutines.async
 
 /**
  * The download engine end to end against a fixture server: with
@@ -57,6 +55,18 @@ class DownloadEngineTest {
         album = "Fixture Album", albumArtist = "Fixture Artist"
     )
 
+    private fun newQueue(
+        downloads: DownloadStore, library: LibraryStore, settings: SettingsStore
+    ): MusicDownloadQueue = MusicDownloadQueue(
+        context = context(),
+        clientProvider = { MusicServerClient(server.url("/").toString(), "tok") },
+        store = downloads,
+        library = library,
+        settings = settings,
+        networkAllowed = { true },
+        startService = { }
+    )
+
     private fun newEngine(): Triple<DownloadStore, LibraryStore, SettingsStore> {
         // PlainCipher: the real AndroidKeyStore does not exist on the JVM.
         val settings = SettingsStore(context(), PlainCipher())
@@ -78,14 +88,14 @@ class DownloadEngineTest {
                 okio.Buffer().write(fixture.readBytes())
             )
         )
+        val queue = newQueue(downloads, library, settings)
         DownloadEngine.syncDownloads(
-            context = context(),
-            client = MusicServerClient(server.url("/").toString(), "tok"),
             manifest = listOf(entry),
-            library = library,
             settings = settings,
-            downloads = downloads
+            downloads = downloads,
+            queue = queue
         )
+        assertTrue(queue.awaitIdle(30_000))
         val stored = downloads.fileFor("Fixture Artist/rg.flac")
         assertEquals(fixture.length(), stored.length())
         assertEquals(TrackBadge.DOWNLOADED, downloads.badge("Fixture Artist/rg.flac", emptySet()))
@@ -95,8 +105,35 @@ class DownloadEngineTest {
             library.track("Fixture Artist/rg.flac")?.replayGain?.trackGainDb ?: 0f,
             0.001f
         )
-        // Download complete: notification cleared (no leaked ongoing one).
-        assertEquals(0, countNotifications())
+        // Download complete: the queue drained and its record is gone.
+        assertTrue(queue.records.value.isEmpty())
+    }
+
+    @Test
+    fun syncReturnsWithoutWaitingForDownloads() = kotlinx.coroutines.runBlocking {
+        val (downloads, library, settings) = newEngine()
+        settings.downloadEverything = true
+        val entry = manifestEntry("Fixture Artist/rg.flac")
+        library.applyCatalog(listOf(entry.toTrack(null)))
+        server.enqueue(
+            MockResponse()
+                .setBody(okio.Buffer().write(fixture.readBytes()))
+                .setBodyDelay(3, java.util.concurrent.TimeUnit.SECONDS)
+        )
+        val queue = newQueue(downloads, library, settings)
+        val started = System.nanoTime()
+        DownloadEngine.syncDownloads(
+            manifest = listOf(entry),
+            settings = settings,
+            downloads = downloads,
+            queue = queue
+        )
+        val elapsedMs = (System.nanoTime() - started) / 1_000_000
+        // The plan call returns at once; the download finishes later
+        // on the queue's own background scope.
+        assertTrue("syncDownloads blocked for ${elapsedMs}ms", elapsedMs < 2_000)
+        assertTrue(queue.awaitIdle(30_000))
+        assertEquals(fixture.length(), downloads.fileFor("Fixture Artist/rg.flac").length())
     }
 
     @Test
@@ -106,64 +143,14 @@ class DownloadEngineTest {
         // an unclaimed leftover from an earlier state is removed.
         touch(downloads.fileFor("old/1.mp3"), "x")
         DownloadEngine.syncDownloads(
-            context = context(),
-            client = MusicServerClient(server.url("/").toString(), "tok"),
             manifest = listOf(manifestEntry("Fixture Artist/rg.flac")),
-            library = library,
             settings = settings,
-            downloads = downloads
+            downloads = downloads,
+            queue = newQueue(downloads, library, settings)
         )
         assertFalse(downloads.fileFor("old/1.mp3").exists())
         assertFalse(downloads.fileFor("Fixture Artist/rg.flac").exists())
         assertEquals(0, server.requestCount)
-    }
-
-
-    @Test
-    fun downloadRunDoesNotBlockTheCallingThread() = kotlinx.coroutines.runBlocking {
-        val (downloads, library, settings) = newEngine()
-        settings.downloadEverything = true
-        val entry = manifestEntry("Fixture Artist/rg.flac")
-        library.applyCatalog(listOf(entry.toTrack(null)))
-        // The server holds the response body back, so the download is
-        // in progress (blocked on the network) while the probe below
-        // runs. Three seconds against a 1.5 second probe timeout
-        // leaves a wide margin either way.
-        server.enqueue(
-            MockResponse()
-                .setBody(okio.Buffer().write(fixture.readBytes()))
-                .setBodyDelay(3, java.util.concurrent.TimeUnit.SECONDS)
-        )
-        val caller = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
-            Thread(r, "caller-thread")
-        }
-        val callerDispatcher = caller.asCoroutineDispatcher()
-        try {
-            val run = async(callerDispatcher) {
-                DownloadEngine.syncDownloads(
-                    context = context(),
-                    client = MusicServerClient(server.url("/").toString(), "tok"),
-                    manifest = listOf(entry),
-                    library = library,
-                    settings = settings,
-                    downloads = downloads
-                )
-            }
-            // The download request reaching the server proves the run
-            // is under way and about to block on the delayed body.
-            assertTrue(server.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS) != null)
-            // The calling thread must still answer promptly: this is
-            // the tap that the released build ignored for the whole
-            // download run. If the engine ran on the caller's thread,
-            // this block waits behind the download and times out.
-            kotlinx.coroutines.withTimeout(1_500) {
-                kotlinx.coroutines.withContext(callerDispatcher) { }
-            }
-            run.await()
-            assertEquals(fixture.length(), downloads.fileFor("Fixture Artist/rg.flac").length())
-        } finally {
-            caller.shutdownNow()
-        }
     }
 
     private fun touch(f: File, bytes: String = "x") {

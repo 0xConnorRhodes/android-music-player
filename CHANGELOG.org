@@ -1,4 +1,4 @@
-* Downloads no longer freeze the app (v45)
+* Downloads no longer freeze the app (v46)
 
 A catalog sync with Download everything turned on made the app
 ignore every tap until the download run finished. The sync entry

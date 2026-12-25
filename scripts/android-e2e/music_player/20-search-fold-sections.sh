@@ -54,9 +54,18 @@ song_rows_on_screen() {
 }
 
 # Pull down on the Tracks tab to open the search overlay, then query.
-adb_e shell input swipe 540 700 540 1900 1600 >/dev/null
-sleep 1
-e2e_wait_text "Search songs, albums, artists" 15
+# The gesture needs the list settled at its top; a swipe during the
+# first composition can be eaten as a scroll, so retry the pull.
+pulled=""
+for i in 1 2 3; do
+  adb_e shell input swipe 540 700 540 1900 1600 >/dev/null
+  sleep 1
+  if e2e_text_on_screen "Search songs, albums, artists"; then pulled=1; break; fi
+  sleep 2
+done
+if [ -z "$pulled" ]; then
+  echo "FAIL: pull-down never opened the search overlay"; exit 1
+fi
 adb_e shell input text "tone" >/dev/null
 e2e_wait_text "Foldtone One" 20
 

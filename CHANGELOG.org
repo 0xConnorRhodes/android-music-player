@@ -1,3 +1,14 @@
+* Search results fold and unfold from their section headings
+
+On the search screen, tapping a section heading (Songs, Albums,
+Artists, Playlists) folds that section to just its heading, with the
+chevron at the end of the heading row flipped to the folded side, so a
+section below a long one is reachable without scrolling through it.
+Tapping the heading again brings the rows back unchanged. Each section
+remembers its own fold state while the search screen stays open,
+including across query edits and a cleared query; the state resets
+when the screen closes.
+
 * Downloads no longer freeze the app (v46)
 
 A catalog sync with Download everything turned on made the app

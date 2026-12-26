@@ -188,6 +188,6 @@ e2e_screenshot 06-fold-state-survives-clear
 # Unfold Albums: its row returns.
 e2e_tap_desc "Unfold Albums"
 e2e_wait_text "16 tracks" 10
-e2e_screenshot 07-all-unfolded
+e2e_screenshot 07-albums-unfolded
 
 echo "PASS: search sections fold and unfold from their headings"

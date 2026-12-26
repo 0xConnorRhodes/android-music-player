@@ -1,4 +1,4 @@
-* Search results fold and unfold from their section headings (v49)
+* Search results fold and unfold from their section headings (v50)
 
 On the search screen, tapping a section heading (Songs, Albums,
 Artists, Playlists) folds that section to just its heading, with the

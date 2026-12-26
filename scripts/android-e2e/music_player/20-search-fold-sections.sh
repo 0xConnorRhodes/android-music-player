@@ -47,7 +47,7 @@ trap music_server_stop EXIT
 e2e_launch "$PKG/.MainActivity"
 e2e_wait_text "Playlists" 30
 e2e_tap_text "Tracks"
-e2e_wait_text "Foldtone One" 30
+e2e_wait_text "Foldtone Alpha" 30
 
 song_rows_on_screen() {
   e2e_dump | grep -o 'text="Foldtone' | wc -l
@@ -67,7 +67,7 @@ if [ -z "$pulled" ]; then
   echo "FAIL: pull-down never opened the search overlay"; exit 1
 fi
 adb_e shell input text "tone" >/dev/null
-e2e_wait_text "Foldtone One" 20
+e2e_wait_text "Foldtone Alpha" 20
 
 # Dump-scope guard: no playlist matches "tone", so the Playlists section
 # is absent and the string "Playlists" can only come from the library
@@ -98,7 +98,7 @@ fi
 # Fold Songs: its rows leave the screen, and the Albums heading becomes
 # reachable without any scrolling.
 e2e_tap_desc "Fold Songs"
-e2e_wait_gone "Foldtone One" 10
+e2e_wait_gone "Foldtone Alpha" 10
 e2e_assert_text "Unfold Songs"
 e2e_wait_text "Fold Albums" 10
 if [ "$(song_rows_on_screen)" -ne 0 ]; then
@@ -126,7 +126,7 @@ adb_e shell input keyevent DEL >/dev/null
 sleep 1
 e2e_assert_text "Unfold Songs"
 e2e_assert_text "Unfold Albums"
-if e2e_text_on_screen "Foldtone One"; then
+if e2e_text_on_screen "Foldtone Alpha"; then
   echo "FAIL: Songs unfolded itself across a query edit"; exit 1
 fi
 adb_e shell input text "e" >/dev/null
@@ -138,7 +138,7 @@ e2e_assert_text "Unfold Albums"
 # Unfold Songs: the rows come back, unchanged, at the same scroll
 # position; Albums stays folded (section state is independent).
 e2e_tap_desc "Unfold Songs"
-e2e_wait_text "Foldtone One" 10
+e2e_wait_text "Foldtone Alpha" 10
 sleep 1
 rows=$(song_rows_on_screen)
 if [ "$rows" -ne "$baseline_rows" ]; then
@@ -153,7 +153,7 @@ e2e_screenshot 05-songs-unfolded-albums-folded
 # Re-fold Songs: the heading toggles again after unfolding, and it
 # keeps the next block's assertions on-screen.
 e2e_tap_desc "Fold Songs"
-e2e_wait_gone "Foldtone One" 10
+e2e_wait_gone "Foldtone Alpha" 10
 
 # Fold state even survives clearing the query (sections unmount) and
 # searching again.
@@ -162,7 +162,7 @@ e2e_wait_text "Start typing to search" 10
 adb_e shell input text "tone" >/dev/null
 e2e_wait_text "Unfold Albums" 20
 e2e_assert_text "Unfold Songs"
-if e2e_text_on_screen "Foldtone One"; then
+if e2e_text_on_screen "Foldtone Alpha"; then
   echo "FAIL: Songs lost its fold state across a cleared query"; exit 1
 fi
 e2e_screenshot 06-fold-state-survives-clear

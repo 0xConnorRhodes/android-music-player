@@ -25,7 +25,25 @@ PKG="com.connor.music_player"
 
 adb_e shell wm size reset >/dev/null 2>&1 || true
 adb_e shell wm density reset >/dev/null 2>&1 || true
-adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
+# The app requests POST_NOTIFICATIONS itself on every launch where it
+# is not granted (MainActivity.onCreate), and a grant racing a busy
+# freshly-booted package manager can silently fail - so retry until
+# dumpsys confirms it, or fail loudly instead of letting the system
+# dialog block every later assert.
+notif_granted=""
+for i in 1 2 3 4 5; do
+  adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
+  if adb_e shell dumpsys package "$PKG" 2>/dev/null | grep -q "POST_NOTIFICATIONS: granted=true"; then
+    notif_granted=1
+    break
+  fi
+  sleep 2
+done
+if [ -z "$notif_granted" ]; then
+  echo "FAIL: could not grant POST_NOTIFICATIONS"
+  adb_e shell dumpsys package "$PKG" 2>/dev/null | grep -m3 "POST_NOTIFICATIONS" > "$E2E_OUT/notif-grant-fail.txt" || true
+  exit 1
+fi
 
 i=0
 for name in Alpha Bravo Charlie Delta Echo Foxtrot Golf Hotel India \

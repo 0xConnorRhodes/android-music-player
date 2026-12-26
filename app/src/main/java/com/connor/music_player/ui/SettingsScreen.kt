@@ -445,7 +445,7 @@ private fun PreampRow(label: String, value: Float, onChange: (Float) -> Unit) {
             value = value,
             onValueChange = { onChange((it * 2).toInt() / 2f) },
             valueRange = ReplayGain.PREAMP_MIN_DB..ReplayGain.PREAMP_MAX_DB,
-            steps = 79,
+            steps = 89,
             modifier = Modifier.fillMaxWidth()
         )
     }

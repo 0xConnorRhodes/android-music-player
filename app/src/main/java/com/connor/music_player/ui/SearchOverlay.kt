@@ -7,6 +7,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -18,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -29,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -59,6 +62,11 @@ import com.connor.music_player.data.Track
  * queue context; album, artist and playlist taps navigate. When
  * [onPickTrack] is set (the playlist editor's Add tracks), a song tap
  * picks the track instead and the rest of the navigation is inert.
+ *
+ * Each section heading folds or unfolds its section on tap, so a long
+ * section can be skipped to reach the one below it. Fold state lives
+ * for the overlay's lifetime: kept while the query is edited, not
+ * across restarts.
  */
 @Composable
 fun SearchOverlay(
@@ -74,6 +82,10 @@ fun SearchOverlay(
     var query by remember { mutableStateOf("") }
     val focusRequester = remember { FocusRequester() }
     var visible by remember { mutableStateOf(false) }
+    val foldedSections = remember { mutableStateListOf<String>() }
+    fun toggleSection(name: String) {
+        if (name in foldedSections) foldedSections.remove(name) else foldedSections.add(name)
+    }
     LaunchedEffect(Unit) {
         visible = true
         focusRequester.requestFocus()
@@ -174,8 +186,12 @@ fun SearchOverlay(
                 } else {
                     LazyColumn(Modifier.fillMaxSize()) {
                         if (songResults.isNotEmpty()) {
-                            item { SectionHeader("Songs") }
-                            items(songResults, key = { "song:" + it.relPath }) { track ->
+                            item(key = "header:Songs") {
+                                SectionHeader("Songs", folded = "Songs" in foldedSections) {
+                                    toggleSection("Songs")
+                                }
+                            }
+                            if ("Songs" !in foldedSections) items(songResults, key = { "song:" + it.relPath }) { track ->
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier.fillMaxWidth()
@@ -203,8 +219,12 @@ fun SearchOverlay(
                             }
                         }
                         if (albumResults.isNotEmpty()) {
-                            item { SectionHeader("Albums") }
-                            items(albumResults, key = { "album:" + it.artist + "|" + it.name }) { album ->
+                            item(key = "header:Albums") {
+                                SectionHeader("Albums", folded = "Albums" in foldedSections) {
+                                    toggleSection("Albums")
+                                }
+                            }
+                            if ("Albums" !in foldedSections) items(albumResults, key = { "album:" + it.artist + "|" + it.name }) { album ->
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier
@@ -230,8 +250,12 @@ fun SearchOverlay(
                             }
                         }
                         if (artistResults.isNotEmpty()) {
-                            item { SectionHeader("Artists") }
-                            items(artistResults, key = { "artist:" + it.first }) { (artist, artistTracks) ->
+                            item(key = "header:Artists") {
+                                SectionHeader("Artists", folded = "Artists" in foldedSections) {
+                                    toggleSection("Artists")
+                                }
+                            }
+                            if ("Artists" !in foldedSections) items(artistResults, key = { "artist:" + it.first }) { (artist, artistTracks) ->
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier
@@ -260,8 +284,12 @@ fun SearchOverlay(
                             }
                         }
                         if (playlistResults.isNotEmpty()) {
-                            item { SectionHeader("Playlists") }
-                            items(playlistResults, key = { "playlist:" + it.id }) { playlist ->
+                            item(key = "header:Playlists") {
+                                SectionHeader("Playlists", folded = "Playlists" in foldedSections) {
+                                    toggleSection("Playlists")
+                                }
+                            }
+                            if ("Playlists" !in foldedSections) items(playlistResults, key = { "playlist:" + it.id }) { playlist ->
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier
@@ -293,13 +321,36 @@ fun SearchOverlay(
 }
 
 @Composable
-private fun SectionHeader(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+private fun SectionHeader(text: String, folded: Boolean, onToggle: () -> Unit) {
+    // The M3 expandable-item chevron: resting ExpandMore while folded,
+    // flipped up while unfolded; the flip animates like the overlay's
+    // own entry.
+    val flip by animateFloatAsState(
+        targetValue = if (folded) 0f else 180f,
+        animationSpec = tween(180, easing = FastOutSlowInEasing),
+        label = "sectionChevron"
     )
+    val desc = if (folded) "Unfold $text" else "Fold $text"
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClickLabel = desc) { onToggle() }
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+    ) {
+        Text(
+            text,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary
+        )
+        Spacer(Modifier.weight(1f))
+        Icon(
+            Icons.Filled.ExpandMore,
+            contentDescription = desc,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.graphicsLayer { rotationZ = flip }
+        )
+    }
 }
 
 private fun playSearchResults(app: App, results: List<Track>, picked: Track) {

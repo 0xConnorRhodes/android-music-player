@@ -41,13 +41,10 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -725,42 +722,35 @@ fun PlaylistDetailScreen(
                         }
                         return@itemsIndexed
                     }
-                    val dismissState = rememberSwipeToDismissBoxState(
-                        confirmValueChange = { value ->
-                            if (value != SwipeToDismissBoxValue.Settled) {
-                                app.playlists.removeTrackAt(playlist.id, index)
-                                true
-                            } else false
-                        }
-                    )
-                    SwipeToDismissBox(
-                        state = dismissState,
-                        backgroundContent = {},
-                        modifier = reorder.itemModifier(index)
-                    ) {
-                        Surface(color = MaterialTheme.colorScheme.background) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    Icons.Filled.DragHandle,
-                                    contentDescription = "Reorder",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = reorder.handleModifier(index)
-                                        .padding(start = 12.dp, end = 4.dp)
+                    // No horizontal swipe handling on playlist rows: a
+                    // swipe never removes a track from the playlist.
+                    // Removal is whatever explicit control exists
+                    // elsewhere; reordering stays on the drag handle.
+                    Surface(color = MaterialTheme.colorScheme.background) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = reorder.itemModifier(index)
+                        ) {
+                            Icon(
+                                Icons.Filled.DragHandle,
+                                contentDescription = "Reorder",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = reorder.handleModifier(index)
+                                    .padding(start = 12.dp, end = 4.dp)
+                            )
+                            if (track != null) {
+                                TrackRow(
+                                    track = track,
+                                    subtitle = track.artist,
+                                    onTap = playFromHere,
+                                    modifier = Modifier.weight(1f)
                                 )
-                                if (track != null) {
-                                    TrackRow(
-                                        track = track,
-                                        subtitle = track.artist,
-                                        onTap = playFromHere,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                } else {
-                                    Text(
-                                        id.substringAfterLast('/'),
-                                        Modifier.padding(16.dp),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
+                            } else {
+                                Text(
+                                    id.substringAfterLast('/'),
+                                    Modifier.padding(16.dp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
                         }
                     }

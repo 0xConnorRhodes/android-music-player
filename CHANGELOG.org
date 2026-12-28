@@ -1,4 +1,4 @@
-* Theme setting: System, Dark, or Light at the top of Settings
+* Theme setting: System, Dark, or Light at the top of Settings (v53)
 
 Settings opens with a Theme section above the existing sections.
 It offers System, Dark, and Light, with System the default. The

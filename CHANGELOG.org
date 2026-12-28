@@ -1,4 +1,4 @@
-* Playlist tracks no longer respond to horizontal swipes (v55)
+* Playlist tracks no longer respond to horizontal swipes (v56)
 
 Swiping a playlist track row left or right does nothing: no removal,
 no action, and no visual swipe state. A track stays on the playlist

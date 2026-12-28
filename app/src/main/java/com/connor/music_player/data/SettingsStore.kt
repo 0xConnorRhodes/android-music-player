@@ -183,9 +183,18 @@ class SettingsStore(context: Context, cipher: SecretCipher = KeystoreCipher()) {
         prefs.edit { putBoolean(KEY_DIAGNOSTICS, enabled) }
     }
 
-    var downloadEverything: Boolean
-        get() = prefs.getBoolean("downloadEverything", false)
-        set(v) { prefs.edit { putBoolean("downloadEverything", v) } }
+    /** Download everything mode: every track in the catalog downloads
+     *  during catalog sync. Reactive so list screens can respond (the
+     *  Tracks tab hides its Downloaded only filter in this mode) without
+     *  a restart. */
+    private val _downloadEverything = MutableStateFlow(
+        prefs.getBoolean("downloadEverything", false)
+    )
+    val downloadEverything: StateFlow<Boolean> = _downloadEverything
+    fun setDownloadEverything(v: Boolean) {
+        _downloadEverything.value = v
+        prefs.edit { putBoolean("downloadEverything", v) }
+    }
     var lowStorage: Boolean
         get() = prefs.getBoolean("lowStorage", false)
         set(v) { prefs.edit { putBoolean("lowStorage", v) } }

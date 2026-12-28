@@ -1,3 +1,44 @@
+* Playlist tracks no longer respond to horizontal swipes
+
+Swiping a playlist track row left or right does nothing: no removal,
+no action, and no visual swipe state. A track stays on the playlist
+until it is deleted from the library (which removes it from every
+playlist) or the playlist itself is deleted. Everything else about
+the playlist screen is unchanged: vertical scrolling, tap to play,
+and reordering through the drag handle.
+
+* Song menu carries only working options
+
+The now-playing screen's overflow menu drops its three greyed
+placeholder entries (Share, View album, Sleep timer) and now offers
+Add to playlist, Ask agent, and Replay gain.
+
+Ask agent sends a message about the current song to the assistant
+endpoint configured in the new Settings section. It starts listening
+for a voice note right away; cancelling offers a typed note instead.
+Either way the send carries the track's path, title, artist, and
+album as its context, and the endpoint URL and token can be checked
+with a Test connection button and filled from a settings import.
+
+Replay gain opens a slider that sets that track's own adjustment in
+decibels, one dB steps from -50 to +50. The adjustment is saved in
+the track's catalog entry, survives catalog syncs, and applies every
+time the track plays, including the playback that is already running
+when it is saved. Reset to 0 removes it.
+
+The with-ReplayGain preamp slider is gone from Settings and its
+effect is removed from the gain calculation, so the leveling math is
+what it was with the preamp at 0 dB. The ReplayGain mode choices and
+the Preamp without ReplayGain slider stay as they were.
+
+* The Downloaded only filter hides in download-everything mode
+
+With Download everything on, every track downloads by definition, so
+the Tracks screen no longer shows its Downloaded only toggle and the
+list is unfiltered. With the mode off, the toggle returns and filters
+as before. Turning the mode on or off in Settings takes effect on the
+open screen immediately, with no restart.
+
 * Theme setting: System, Dark, or Light at the top of Settings (v54)
 
 Settings opens with a Theme section above the existing sections.

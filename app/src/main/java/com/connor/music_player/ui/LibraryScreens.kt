@@ -122,7 +122,7 @@ fun TrackRow(
         val badge = remember(track.relPath, downloading) {
             DownloadStore(app).badge(track.relPath, downloading)
         }
-        if (com.connor.music_player.data.downloadedMarkerVisible(badge, app.settings.downloadEverything)) {
+        if (com.connor.music_player.data.downloadedMarkerVisible(badge, app.settings.downloadEverything.value)) {
             Icon(
                 Icons.Filled.ArrowDownward,
                 contentDescription = "Downloaded",
@@ -481,21 +481,27 @@ fun TracksTab(pullState: PullToSearchState, modifier: Modifier = Modifier) {
     val app = App.get()
     val tracks by app.library.tracks.collectAsState()
     val np by app.player.nowPlaying.collectAsState()
+    // Download-everything mode makes every track downloaded by
+    // definition, so the Downloaded only filter has nothing to do and
+    // its toggle is hidden; the mode change applies live, no restart.
+    val downloadEverything by app.settings.downloadEverything.collectAsState()
     if (tracks.isEmpty()) {
         EmptyNote("No tracks in the catalog yet. Sync your music server from Settings.")
         return
     }
     var downloadedOnly by remember { mutableStateOf(false) }
-    val shown = if (downloadedOnly) {
+    val shown = if (downloadedOnly && !downloadEverything) {
         val store = DownloadStore(app)
         tracks.filter { store.badge(it.relPath, emptySet()) == TrackBadge.DOWNLOADED }
     } else tracks
     Column(modifier.fillMaxSize()) {
-        Row(verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-            Text("Downloaded only", Modifier.weight(1f))
-            androidx.compose.material3.Switch(checked = downloadedOnly,
-                onCheckedChange = { downloadedOnly = it })
+        if (!downloadEverything) {
+            Row(verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                Text("Downloaded only", Modifier.weight(1f))
+                androidx.compose.material3.Switch(checked = downloadedOnly,
+                    onCheckedChange = { downloadedOnly = it })
+            }
         }
         LazyColumn(Modifier.fillMaxSize().pullToSearch(pullState)) {
         items(shown, key = { it.relPath }) { track ->

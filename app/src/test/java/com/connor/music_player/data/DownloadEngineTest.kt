@@ -80,7 +80,7 @@ class DownloadEngineTest {
     @Test
     fun downloadsEverythingAndReadsReplayGain() = kotlinx.coroutines.runBlocking {
         val (downloads, library, settings) = newEngine()
-        settings.downloadEverything = true
+        settings.setDownloadEverything(true)
         val entry = manifestEntry("Fixture Artist/rg.flac")
         library.applyCatalog(listOf(entry.toTrack(null)))
         server.enqueue(
@@ -112,7 +112,7 @@ class DownloadEngineTest {
     @Test
     fun syncReturnsWithoutWaitingForDownloads() = kotlinx.coroutines.runBlocking {
         val (downloads, library, settings) = newEngine()
-        settings.downloadEverything = true
+        settings.setDownloadEverything(true)
         val entry = manifestEntry("Fixture Artist/rg.flac")
         library.applyCatalog(listOf(entry.toTrack(null)))
         server.enqueue(

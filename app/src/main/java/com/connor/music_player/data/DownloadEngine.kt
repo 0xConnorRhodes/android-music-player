@@ -39,13 +39,13 @@ object DownloadEngine {
             manual = emptySet(),
             albumPins = emptySet(),
             playlistPins = emptySet(),
-            downloadEverything = settings.downloadEverything,
+            downloadEverything = settings.downloadEverything.value,
             lowStorage = settings.lowStorage
         )
         android.util.Log.i(
             "MusicDownloads",
             "plan: download=${plan.download.size} delete=${plan.delete.size} " +
-                "everything=${settings.downloadEverything} low=${settings.lowStorage}"
+                "everything=${settings.downloadEverything.value} low=${settings.lowStorage}"
         )
         plan.delete.forEach {
             android.util.Log.i("MusicDownloads", "delete unclaimed: $it")

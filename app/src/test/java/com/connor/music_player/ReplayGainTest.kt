@@ -47,32 +47,75 @@ class ReplayGainTest {
     @Test
     fun preampMinus30PassesThroughWithoutTags() {
         val v = ReplayGain.effectiveGainDb(
-            ReplayGainTags(), ReplayGainMode.SMART, PlaybackContext.OTHER, -30f, -30f
+            ReplayGainTags(), ReplayGainMode.SMART, PlaybackContext.OTHER, -30f
         )
         assertEquals(-30f, v, 0.001f)
     }
 
+    // --- Per-track adjustment ------------------------------------------------
+
     @Test
-    fun preampMinus25PassesThroughWithoutTags() {
-        val v = ReplayGain.effectiveGainDb(
-            ReplayGainTags(), ReplayGainMode.SMART, PlaybackContext.OTHER, -25f, -25f
-        )
-        assertEquals(-25f, v, 0.001f)
-        val off = ReplayGain.effectiveGainDb(
-            tags, ReplayGainMode.OFF, PlaybackContext.OTHER, -25f, -25f
-        )
-        assertEquals(-25f, off, 0.001f)
+    fun adjustmentRangeIsSymmetricTo50Db() {
+        assertEquals(-50f, ReplayGain.ADJUST_MIN_DB, 0.0f)
+        assertEquals(50f, ReplayGain.ADJUST_MAX_DB, 0.0f)
     }
 
     @Test
-    fun preampMinus25IsNotClampedWhenAGainApplies() {
-        // Track gain -7.89 plus preamp -25: the peak cap only limits
-        // positive gain, so the full -32.89 must come through.
-        val v = ReplayGain.effectiveGainDb(
-            tags, ReplayGainMode.TRACK, PlaybackContext.OTHER, -25f, 0f
+    fun adjustmentAddsOnTopOfTheLeveledGain() {
+        // Track gain -7.89 with a deliberate +6 dB adjustment on the
+        // track: -1.89 dB total.
+        val v = ReplayGain.finalGainDb(
+            tags, ReplayGainMode.TRACK, PlaybackContext.OTHER,
+            preampWithoutDb = 0f, trackAdjustDb = 6f
         )
-        assertEquals(-32.89f, v, 0.01f)
-        assertEquals(0.0562f, ReplayGain.dbToLinear(-25f), 0.0001f)
+        assertEquals(-1.89f, v, 0.01f)
+    }
+
+    @Test
+    fun adjustmentPassesThePeakCapOnPurpose() {
+        // A hot tag capped at +0.92 dB, deliberately pushed +10: the
+        // user asked for it, so the total is cap + 10, uncapped.
+        val hot = ReplayGainTags(trackGainDb = 10f, trackPeak = 0.9f)
+        val cap = (-20 * log10(0.9)).toFloat()
+        val v = ReplayGain.finalGainDb(
+            hot, ReplayGainMode.TRACK, PlaybackContext.OTHER,
+            preampWithoutDb = 0f, trackAdjustDb = 10f
+        )
+        assertEquals(cap + 10f, v, 0.01f)
+    }
+
+    @Test
+    fun adjustmentAppliesWithOffModeAndWithoutTags() {
+        // The adjustment is the track's own intent: it applies even
+        // where leveling contributes nothing.
+        assertEquals(
+            -4f,
+            ReplayGain.finalGainDb(
+                ReplayGainTags(), ReplayGainMode.OFF, PlaybackContext.OTHER,
+                preampWithoutDb = 0f, trackAdjustDb = -4f
+            ),
+            0.001f
+        )
+        assertEquals(
+            2.5f,
+            ReplayGain.finalGainDb(
+                tags, ReplayGainMode.OFF, PlaybackContext.OTHER,
+                preampWithoutDb = 2.5f, trackAdjustDb = 0f
+            ),
+            0.001f
+        )
+    }
+
+    @Test
+    fun zeroAdjustmentChangesNothing() {
+        assertEquals(
+            ReplayGain.effectiveGainDb(tags, ReplayGainMode.SMART, PlaybackContext.OTHER, 0f),
+            ReplayGain.finalGainDb(
+                tags, ReplayGainMode.SMART, PlaybackContext.OTHER,
+                preampWithoutDb = 0f, trackAdjustDb = 0f
+            ),
+            0.0001f
+        )
     }
 
     // --- Selection -----------------------------------------------------------
@@ -85,11 +128,11 @@ class ReplayGainTest {
     @Test
     fun smartUsesTrackGainForRepeatOneAndOther() {
         val repeatOne = ReplayGain.effectiveGainDb(
-            tags, ReplayGainMode.SMART, PlaybackContext.REPEAT_ONE, 0f, 0f
+            tags, ReplayGainMode.SMART, PlaybackContext.REPEAT_ONE, 0f
         )
         assertEquals(-7.89f, repeatOne, 0.01f)
         val other = ReplayGain.effectiveGainDb(
-            tags, ReplayGainMode.SMART, PlaybackContext.OTHER, 0f, 0f
+            tags, ReplayGainMode.SMART, PlaybackContext.OTHER, 0f
         )
         assertEquals(-7.89f, other, 0.01f)
     }
@@ -97,7 +140,7 @@ class ReplayGainTest {
     @Test
     fun smartUsesAlbumGainForOwnAlbum() {
         val v = ReplayGain.effectiveGainDb(
-            tags, ReplayGainMode.SMART, PlaybackContext.OWN_ALBUM, 0f, 0f
+            tags, ReplayGainMode.SMART, PlaybackContext.OWN_ALBUM, 0f
         )
         assertEquals(-9.12f, v, 0.01f)
     }
@@ -106,12 +149,12 @@ class ReplayGainTest {
     fun manualModes() {
         assertEquals(
             -9.12f,
-            ReplayGain.effectiveGainDb(tags, ReplayGainMode.ALBUM, PlaybackContext.OTHER, 0f, 0f),
+            ReplayGain.effectiveGainDb(tags, ReplayGainMode.ALBUM, PlaybackContext.OTHER, 0f),
             0.01f
         )
         assertEquals(
             -7.89f,
-            ReplayGain.effectiveGainDb(tags, ReplayGainMode.TRACK, PlaybackContext.OWN_ALBUM, 0f, 0f),
+            ReplayGain.effectiveGainDb(tags, ReplayGainMode.TRACK, PlaybackContext.OWN_ALBUM, 0f),
             0.01f
         )
     }
@@ -122,7 +165,7 @@ class ReplayGainTest {
         assertEquals(
             -5f,
             ReplayGain.effectiveGainDb(
-                onlyAlbum, ReplayGainMode.TRACK, PlaybackContext.OTHER, 0f, 0f
+                onlyAlbum, ReplayGainMode.TRACK, PlaybackContext.OTHER, 0f
             ),
             0.01f
         )
@@ -130,7 +173,7 @@ class ReplayGainTest {
         assertEquals(
             -4f,
             ReplayGain.effectiveGainDb(
-                onlyTrack, ReplayGainMode.ALBUM, PlaybackContext.OWN_ALBUM, 0f, 0f
+                onlyTrack, ReplayGainMode.ALBUM, PlaybackContext.OWN_ALBUM, 0f
             ),
             0.01f
         )
@@ -141,7 +184,7 @@ class ReplayGainTest {
         assertEquals(
             -2f,
             ReplayGain.effectiveGainDb(
-                ReplayGainTags(), ReplayGainMode.SMART, PlaybackContext.OTHER, 1f, -2f
+                ReplayGainTags(), ReplayGainMode.SMART, PlaybackContext.OTHER, -2f
             ),
             0.001f
         )
@@ -152,24 +195,13 @@ class ReplayGainTest {
         assertEquals(
             -3f,
             ReplayGain.effectiveGainDb(
-                tags, ReplayGainMode.OFF, PlaybackContext.OWN_ALBUM, 2f, -3f
+                tags, ReplayGainMode.OFF, PlaybackContext.OWN_ALBUM, -3f
             ),
             0.001f
         )
     }
 
-    // --- Preamp and clipping -------------------------------------------------
-
-    @Test
-    fun preampWithAddsToGain() {
-        assertEquals(
-            -5.89f,
-            ReplayGain.effectiveGainDb(
-                tags, ReplayGainMode.TRACK, PlaybackContext.OTHER, 2f, 0f
-            ),
-            0.01f
-        )
-    }
+    // --- Clipping --------------------------------------------------------------
 
     @Test
     fun clippingCapUsesMatchingPeak() {
@@ -179,14 +211,14 @@ class ReplayGainTest {
         val quiet = ReplayGainTags(trackGainDb = 10f, trackPeak = 0.25f)
         assertEquals(
             10f,
-            ReplayGain.effectiveGainDb(quiet, ReplayGainMode.TRACK, PlaybackContext.OTHER, 0f, 0f),
+            ReplayGain.effectiveGainDb(quiet, ReplayGainMode.TRACK, PlaybackContext.OTHER, 0f),
             0.01f
         )
         val hot = ReplayGainTags(trackGainDb = 10f, trackPeak = 0.9f)
         val cap = (-20 * log10(0.9)).toFloat()
         assertEquals(
             cap,
-            ReplayGain.effectiveGainDb(hot, ReplayGainMode.TRACK, PlaybackContext.OTHER, 0f, 0f),
+            ReplayGain.effectiveGainDb(hot, ReplayGainMode.TRACK, PlaybackContext.OTHER, 0f),
             0.01f
         )
     }
@@ -196,14 +228,14 @@ class ReplayGainTest {
         val noPeak = ReplayGainTags(trackGainDb = 6f)
         assertEquals(
             0f,
-            ReplayGain.effectiveGainDb(noPeak, ReplayGainMode.TRACK, PlaybackContext.OTHER, 0f, 0f),
+            ReplayGain.effectiveGainDb(noPeak, ReplayGainMode.TRACK, PlaybackContext.OTHER, 0f),
             0.001f
         )
         val noPeakNegative = ReplayGainTags(trackGainDb = -6f)
         assertEquals(
             -6f,
             ReplayGain.effectiveGainDb(
-                noPeakNegative, ReplayGainMode.TRACK, PlaybackContext.OTHER, 0f, 0f
+                noPeakNegative, ReplayGainMode.TRACK, PlaybackContext.OTHER, 0f
             ),
             0.001f
         )
@@ -217,7 +249,7 @@ class ReplayGainTest {
         val cap = (-20 * log10(0.9)).toFloat()
         assertEquals(
             cap,
-            ReplayGain.effectiveGainDb(t, ReplayGainMode.ALBUM, PlaybackContext.OWN_ALBUM, 0f, 0f),
+            ReplayGain.effectiveGainDb(t, ReplayGainMode.ALBUM, PlaybackContext.OWN_ALBUM, 0f),
             0.01f
         )
     }

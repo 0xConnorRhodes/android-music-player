@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -57,11 +58,13 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -85,17 +88,23 @@ import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import com.connor.music_player.App
 import com.connor.music_player.R
+import com.connor.music_player.tags.ReplayGain
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * The full player: an overlay over the current screen (not a nav
@@ -278,10 +287,74 @@ private fun PlayerPane(
     val repeatMode by app.player.repeatMode.collectAsState()
     val shuffle by app.player.shuffle.collectAsState()
     val queueState by app.queue.state.collectAsState()
-
+    val scope = rememberCoroutineScope()
     var seekDrag by remember { mutableStateOf<Float?>(null) }
     var menuOpen by remember { mutableStateOf(false) }
     var addToPlaylist by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+
+    // Ask agent: voice-first from the song menu. The captured context
+    // is the song the menu was opened for; the send delivers the
+    // message with that song attached.
+    var agentCapture by remember { mutableStateOf<AgentCapture?>(null) }
+    var showAgentComposer by remember { mutableStateOf(false) }
+    var agentInitialError by remember { mutableStateOf<String?>(null) }
+    val ask = remember {
+        AskAgentController(
+            scope,
+            recorderFactory = { AgentVoiceRecorder(context) },
+            send = { payload ->
+                com.connor.music_player.data.sendToAgent(
+                    app.settings.agentUrl.value,
+                    app.settings.agentToken.value,
+                    payload,
+                )
+            },
+        )
+    }
+    DisposableEffect(Unit) {
+        onDispose { ask.dispose() }
+    }
+    androidx.compose.runtime.SideEffect {
+        ask.onDone = { }
+        ask.onComposer = { captured, err ->
+            agentCapture = captured
+            agentInitialError = err
+            showAgentComposer = true
+        }
+    }
+    // RECORD_AUDIO gate for the voice-first tap: request on the tap,
+    // start recording on grant; a denial falls back to the text
+    // composer with the raw permission error shown.
+    val askPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val captured = ask.pendingCapture
+        ask.pendingCapture = null
+        if (captured == null) return@rememberLauncherForActivityResult
+        if (granted) {
+            ask.start(captured)
+        } else {
+            agentCapture = captured
+            agentInitialError = "android.permission.RECORD_AUDIO: permission denied"
+            showAgentComposer = true
+        }
+    }
+
+    fun startAsk(captured: AgentCapture) {
+        val granted = ContextCompat.checkSelfPermission(
+            context, android.Manifest.permission.RECORD_AUDIO
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            ask.start(captured)
+        } else {
+            ask.pendingCapture = captured
+            askPermission.launch(android.Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    // Per-track Replay gain adjustment (the song menu's slider).
+    var showGainAdjust by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -320,10 +393,9 @@ private fun PlayerPane(
             }
             // Top-bar overflow (option 1, approved 2026-12-07): three
             // vertical dots at the top right, next to the queue icon.
-            // "Add to playlist" is the primary item and opens the
-            // existing playlist picker for the current song; the rest
-            // are greyed placeholders for future options (Share, View
-            // album, Sleep timer, as in the approved mockup).
+            // "Add to playlist" opens the existing playlist picker for
+            // the current song; "Ask agent" sends a message about it;
+            // "Replay gain" sets that track's own gain adjustment.
             Box {
                 IconButton(onClick = { menuOpen = true }) {
                     Icon(
@@ -339,24 +411,27 @@ private fun PlayerPane(
                         text = { Text("Add to playlist") },
                         onClick = { menuOpen = false; addToPlaylist = true }
                     )
-                    DropdownMenuItem(
-                        text = { Text("Share") },
-                        trailingIcon = { Text("later") },
-                        enabled = false,
-                        onClick = {}
-                    )
-                    DropdownMenuItem(
-                        text = { Text("View album") },
-                        trailingIcon = { Text("later") },
-                        enabled = false,
-                        onClick = {}
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Sleep timer") },
-                        trailingIcon = { Text("later") },
-                        enabled = false,
-                        onClick = {}
-                    )
+                    val current = np
+                    if (current != null) {
+                        DropdownMenuItem(
+                            text = { Text("Ask agent") },
+                            onClick = {
+                                menuOpen = false
+                                startAsk(
+                                    AgentCapture(
+                                        trackPath = current.relPath,
+                                        trackTitle = current.title,
+                                        trackArtist = current.artist,
+                                        trackAlbum = current.album,
+                                    )
+                                )
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Replay gain") },
+                            onClick = { menuOpen = false; showGainAdjust = true }
+                        )
+                    }
                 }
             }
         }
@@ -389,6 +464,39 @@ private fun PlayerPane(
             AddToPlaylistSheet(
                 track = track,
                 onDismiss = { addToPlaylist = false }
+            )
+        }
+
+        if (ask.phase != AskAgentPhase.IDLE) {
+            AskAgentRecordingSheet(ask)
+        }
+        if (showAgentComposer) {
+            AgentComposer(
+                capture = agentCapture ?: AgentCapture(
+                    trackPath = now.relPath,
+                    trackTitle = now.title,
+                    trackArtist = now.artist,
+                    trackAlbum = now.album,
+                ),
+                initialError = agentInitialError,
+                onDismiss = {
+                    showAgentComposer = false
+                    agentInitialError = null
+                },
+                send = { payload ->
+                    com.connor.music_player.data.sendToAgent(
+                        app.settings.agentUrl.value,
+                        app.settings.agentToken.value,
+                        payload,
+                    )
+                },
+            )
+        }
+        if (showGainAdjust) {
+            GainAdjustDialog(
+                relPath = now.relPath,
+                title = now.title,
+                onDismiss = { showGainAdjust = false }
             )
         }
 
@@ -503,6 +611,77 @@ internal fun isTwoFingerTap(
 ): Boolean =
     maxPointers >= 2 && !movedBeyondSlop &&
         durationMs in 0..TWO_FINGER_TAP_MAX_MS && allInBand
+
+/**
+ * The song menu's Replay gain slider: a per-track adjustment in dB,
+ * saved in the track's catalog entry and applied every time the track
+ * plays. One dB steps from the -50 dB floor to the +50 dB ceiling;
+ * saving applies the change to the current playback at once.
+ */
+@Composable
+private fun GainAdjustDialog(
+    relPath: String,
+    title: String,
+    onDismiss: () -> Unit
+) {
+    val app = App.get()
+    val stored = remember(relPath) { app.library.track(relPath)?.gainAdjustDb ?: 0f }
+    var value by remember(relPath) { mutableFloatStateOf(stored) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Replay gain") },
+        text = {
+            Column(Modifier.fillMaxWidth()) {
+                Text(
+                    title,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    "%+.0f dB".format(value),
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)
+                )
+                Slider(
+                    value = value,
+                    onValueChange = { value = it.roundToInt().toFloat() },
+                    valueRange = ReplayGain.ADJUST_MIN_DB..ReplayGain.ADJUST_MAX_DB,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(Modifier.fillMaxWidth()) {
+                    Text("-50", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.weight(1f))
+                    Text("0", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.weight(1f))
+                    Text("+50", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                app.library.setGainAdjust(relPath, value)
+                app.player.updateReplayGain()
+                onDismiss()
+            }) { Text("Save") }
+        },
+        dismissButton = {
+            Row {
+                TextButton(onClick = {
+                    value = 0f
+                    app.library.setGainAdjust(relPath, 0f)
+                    app.player.updateReplayGain()
+                    onDismiss()
+                }) { Text("Reset to 0") }
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
+        }
+    )
+}
 
 /**
  * The player-page album art pane. The gestures hang on the pane

@@ -38,22 +38,10 @@ class SettingsStore(context: Context, cipher: SecretCipher = KeystoreCipher()) {
         prefs.edit { putString(KEY_RG_MODE, mode.name) }
     }
 
-    /** Preamp (dB) added when a ReplayGain gain exists. Default 0.
-     * Values are clamped to the preamp range on read and on write, so a
-     * stored value outside the range can never reach the slider or the
-     * gain path out of bounds. */
-    private val _preampWithDb = MutableStateFlow(
-        prefs.getFloat(KEY_PREAMP_WITH, 0f)
-            .coerceIn(ReplayGain.PREAMP_MIN_DB, ReplayGain.PREAMP_MAX_DB)
-    )
-    val preampWithDb: StateFlow<Float> = _preampWithDb
-    fun setPreampWithDb(db: Float) {
-        val clamped = db.coerceIn(ReplayGain.PREAMP_MIN_DB, ReplayGain.PREAMP_MAX_DB)
-        _preampWithDb.value = clamped
-        prefs.edit { putFloat(KEY_PREAMP_WITH, clamped) }
-    }
-
-    /** Preamp (dB) applied when a track has no ReplayGain tags. Default 0. */
+    /** Preamp (dB) applied when a track has no ReplayGain tags. Default 0.
+     *  Values are clamped to the preamp range on read and on write, so a
+     *  stored value outside the range can never reach the slider or the
+     *  gain path out of bounds. */
     private val _preampWithoutDb = MutableStateFlow(
         prefs.getFloat(KEY_PREAMP_WITHOUT, 0f)
             .coerceIn(ReplayGain.PREAMP_MIN_DB, ReplayGain.PREAMP_MAX_DB)
@@ -162,6 +150,27 @@ class SettingsStore(context: Context, cipher: SecretCipher = KeystoreCipher()) {
         prefs.edit { putString("serverToken", cipher.encrypt(token)) }
     }
 
+    // The agent (Ask agent) send endpoint: the same notes/send endpoint
+    // the other apps' agent flows use. The token is Keystore-encrypted
+    // like every other stored secret; a value that fails to decrypt
+    // reads as unset, which just means the flow reports unconfigured.
+    private val _agentUrl = MutableStateFlow(
+        prefs.getString(KEY_AGENT_URL, "").orEmpty().trim().trimEnd('/')
+    )
+    val agentUrl: StateFlow<String> = _agentUrl
+    private val _agentToken = MutableStateFlow(decryptSecret(prefs.getString(KEY_AGENT_TOKEN_ENC, null)))
+    val agentToken: StateFlow<String> = _agentToken
+
+    fun setAgentUrl(url: String) {
+        _agentUrl.value = url.trim().trimEnd('/')
+        prefs.edit { putString(KEY_AGENT_URL, _agentUrl.value) }
+    }
+
+    fun setAgentToken(token: String) {
+        _agentToken.value = token
+        prefs.edit { putString(KEY_AGENT_TOKEN_ENC, cipher.encrypt(token)) }
+    }
+
     // --- Diagnostics logging (local-only telemetry) ---
 
     /** Gates everything the telemetry/logging code writes to disk
@@ -190,11 +199,12 @@ class SettingsStore(context: Context, cipher: SecretCipher = KeystoreCipher()) {
 
         private const val KEY_DISMISS_SWIPE_DP = "dismissSwipeDp"
         private const val KEY_RG_MODE = "replayGainMode"
-        private const val KEY_PREAMP_WITH = "preampWithDb"
         private const val KEY_PREAMP_WITHOUT = "preampWithoutDb"
         private const val KEY_DEVICE_NAME = "deviceName"
         private const val KEY_DIAGNOSTICS = "diagnosticsEnabled"
         private const val KEY_THEME = "theme"
+        private const val KEY_AGENT_URL = "agent_url"
+        private const val KEY_AGENT_TOKEN_ENC = "agent_token_enc"
         const val DEFAULT_SYNC_DB = "infra-music_player"
         private const val KEY_COUCH_URL = "couchUrl"
         private const val KEY_COUCH_DB = "couchDbName"

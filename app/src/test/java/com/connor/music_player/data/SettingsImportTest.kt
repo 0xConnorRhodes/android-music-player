@@ -151,6 +151,8 @@ class SettingsImportTest {
             "Password" to "pw-123",
             "Music server URL" to " https://srv.example.com ",
             "Music server token" to "tok-123",
+            "Agent endpoint URL" to " https://api.example.com/notes/send ",
+            "Agent token" to "agtok-123",
             "Diagnostics enabled" to " true ",
         )
         val parsed = SettingsImport.parse(
@@ -167,6 +169,9 @@ class SettingsImportTest {
         val rawToken = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
             .getString("serverToken", null)
         assertNotEquals(inputs.getValue("Music server token"), rawToken)
+        val rawAgentToken = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+            .getString("agent_token_enc", null)
+        assertNotEquals(inputs.getValue("Agent token"), rawAgentToken)
     }
 
     /** Reads each declared field back from the store property the
@@ -178,6 +183,8 @@ class SettingsImportTest {
         "Password" -> s.couchPassword.value
         "Music server URL" -> s.serverUrl.value
         "Music server token" -> s.serverToken.value
+        "Agent endpoint URL" -> s.agentUrl.value
+        "Agent token" -> s.agentToken.value
         "Diagnostics enabled" -> s.diagnosticsEnabled.value.toString()
         else -> throw AssertionError(
             "FIELD_SECTIONS declares \"$name\" but the test cannot read it back."
@@ -205,12 +212,31 @@ class SettingsImportTest {
     @Test
     fun fieldSectionsCoverEveryKnownField() {
         assertEquals(
-            setOf("Server URL", "Database", "Username", "Password", "Music server URL", "Music server token", "Diagnostics enabled"),
+            setOf(
+                "Server URL", "Database", "Username", "Password",
+                "Music server URL", "Music server token",
+                "Agent endpoint URL", "Agent token",
+                "Diagnostics enabled",
+            ),
             SettingsImport.FIELD_SECTIONS.keys,
         )
         assertEquals(
-            setOf("Playback sync", "Server", "Local diagnostics"),
+            setOf("Playback sync", "Server", "Ask agent", "Local diagnostics"),
             SettingsImport.FIELD_SECTIONS.values.toSet(),
         )
+    }
+
+    @Test
+    fun importedAgentTokenSurvivesARebuild() {
+        val parsed = SettingsImport.parse(
+            bundle(
+                "\"Agent endpoint URL\": \"https://api.example.com/notes/send\"," +
+                    "\"Agent token\": \"agtok-123\""
+            )
+        )
+        SettingsImport.apply(parsed, store())
+        val s = store()
+        assertEquals("https://api.example.com/notes/send", s.agentUrl.value)
+        assertEquals("agtok-123", s.agentToken.value)
     }
 }

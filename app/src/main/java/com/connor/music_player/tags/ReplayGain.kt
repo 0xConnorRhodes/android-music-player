@@ -68,22 +68,26 @@ enum class PlaybackContext { REPEAT_ONE, OWN_ALBUM, OTHER }
  * OWN_ALBUM. When the chosen gain is missing the other one is used; when
  * both are missing there is no gain and the no-tag preamp applies alone.
  *
- * With a gain: effective = min(gain + preampWith, -20*log10(peak)) using
+ * With a gain: effective = min(gain, -20*log10(peak)) using
  * the peak that matches the gain actually used (track peak with track
  * gain, album peak with album gain); a missing peak counts as 1.0, which
  * forbids any net positive gain (the clipping-prevention rule).
  */
 object ReplayGain {
-    /** Bounds of the preamp settings, in dB: every preamp slider, the
-     * settings store, and the gain path all use this one range. */
+    /** Bounds of the preamp setting, in dB: the settings slider, the
+     *  settings store, and the gain path all use this one range. */
     const val PREAMP_MIN_DB = -30f
     const val PREAMP_MAX_DB = 15f
+
+    /** Bounds of the per-track Replay gain adjustment set from the
+     *  now-playing menu, in dB. Symmetric around 0. */
+    const val ADJUST_MIN_DB = -50f
+    const val ADJUST_MAX_DB = 50f
 
     fun effectiveGainDb(
         tags: ReplayGainTags,
         mode: ReplayGainMode,
         context: PlaybackContext,
-        preampWithDb: Float,
         preampWithoutDb: Float
     ): Float {
         if (mode == ReplayGainMode.OFF) return preampWithoutDb
@@ -106,8 +110,23 @@ object ReplayGain {
         }
         val peakOrFull = peak ?: 1.0f
         val clipCapDb = (-20.0 * log10(peakOrFull.toDouble())).toFloat()
-        return min(gain + preampWithDb, clipCapDb)
+        return min(gain, clipCapDb)
     }
+
+    /**
+     * The final dB for a track: the ReplayGain leveling above plus the
+     * track's own adjustment. The adjustment is deliberate per-track
+     * user intent, so it applies after the peak cap (it can push past
+     * it on purpose); the audio processor's full-scale clamp stays the
+     * backstop against clipping.
+     */
+    fun finalGainDb(
+        tags: ReplayGainTags,
+        mode: ReplayGainMode,
+        context: PlaybackContext,
+        preampWithoutDb: Float,
+        trackAdjustDb: Float
+    ): Float = effectiveGainDb(tags, mode, context, preampWithoutDb) + trackAdjustDb
 
     /** dB to linear amplitude multiplier for PCM scaling. */
     fun dbToLinear(db: Float): Float = 10.0.pow(db.toDouble() / 20.0).toFloat()

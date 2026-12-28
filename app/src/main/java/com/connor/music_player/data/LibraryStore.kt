@@ -190,7 +190,11 @@ class LibraryStore(private val context: Context) {
                     artworkPath = new.artworkPath
                         ?: old?.artworkPath?.takeIf { File(it).isFile },
                     replayGain = if (new.replayGain.hasAny) new.replayGain
-                    else old?.replayGain?.takeIf { it.hasAny } ?: new.replayGain
+                    else old?.replayGain?.takeIf { it.hasAny } ?: new.replayGain,
+                    // The per-track adjustment is user intent for this
+                    // track, not catalog data: it survives every sync,
+                    // changed media included.
+                    gainAdjustDb = old?.gainAdjustDb ?: new.gainAdjustDb
                 )
             )
         }
@@ -249,6 +253,20 @@ class LibraryStore(private val context: Context) {
         val t = current[index]
         if (t.replayGain == rg) return
         val updated = current.toMutableList().apply { set(index, t.copy(replayGain = rg)) }
+        _tracks.value = updated
+        persistIndex(updated)
+    }
+
+    /** Set the per-track Replay gain adjustment (dB) on one track and
+     *  persist. The value is already clamped by the caller (the
+     *  adjustment slider's range). */
+    fun setGainAdjust(relPath: String, adjustDb: Float) {
+        val current = _tracks.value
+        val index = current.indexOfFirst { it.relPath == relPath }
+        if (index < 0) return
+        val t = current[index]
+        if (t.gainAdjustDb == adjustDb) return
+        val updated = current.toMutableList().apply { set(index, t.copy(gainAdjustDb = adjustDb)) }
         _tracks.value = updated
         persistIndex(updated)
     }

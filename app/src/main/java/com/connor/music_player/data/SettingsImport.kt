@@ -51,6 +51,8 @@ object SettingsImport {
         "Password" to "Playback sync",
         "Music server URL" to "Server",
         "Music server token" to "Server",
+        "Agent endpoint URL" to "Ask agent",
+        "Agent token" to "Ask agent",
         "Diagnostics enabled" to "Local diagnostics",
     )
 
@@ -108,6 +110,8 @@ object SettingsImport {
                 "Password" -> { store.setCouchPassword(value); applied.add(name) }
                 "Music server URL" -> { store.setServerUrl(value.trim()); applied.add(name) }
                 "Music server token" -> { store.setServerToken(value.trim()); applied.add(name) }
+                "Agent endpoint URL" -> { store.setAgentUrl(value.trim()); applied.add(name) }
+                "Agent token" -> { store.setAgentToken(value.trim()); applied.add(name) }
                 // The Local diagnostics toggle from the settings page.
                 // Only a plain true or false applies; anything else is
                 // skipped, so a malformed value cannot flip the toggle.

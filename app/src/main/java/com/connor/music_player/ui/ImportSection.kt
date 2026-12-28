@@ -176,23 +176,38 @@ fun ImportSection(pendingUri: String? = null) {
                 scope.launch {
                     val b = bundle
                     if (b != null) {
-                        SettingsImport.apply(b, app.settings)
+                        val appliedFields = SettingsImport.apply(b, app.settings)
                         val s = app.settings
-                        val detail = if (s.couchUrl.value.isBlank() || s.couchDbName.value.isBlank() ||
-                            s.couchUser.value.isBlank() || s.couchPassword.value.isBlank()
-                        ) {
-                            "Failed: server URL, database, username, and password are all needed."
-                        } else {
-                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                ConnectionTest.couch(
-                                    s.couchUrl.value, s.couchDbName.value,
-                                    s.couchUser.value, s.couchPassword.value,
-                                )
+                        val outcomes = mutableListOf<ImportSectionResult>()
+                        if ("Playback sync" in appliedFields.map { SettingsImport.FIELD_SECTIONS[it] }) {
+                            val detail = if (s.couchUrl.value.isBlank() || s.couchDbName.value.isBlank() ||
+                                s.couchUser.value.isBlank() || s.couchPassword.value.isBlank()
+                            ) {
+                                "Failed: server URL, database, username, and password are all needed."
+                            } else {
+                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                    ConnectionTest.couch(
+                                        s.couchUrl.value, s.couchDbName.value,
+                                        s.couchUser.value, s.couchPassword.value,
+                                    )
+                                }
                             }
+                            outcomes.add(
+                                ImportSectionResult("Playback sync", detail.startsWith("OK"), detail)
+                            )
                         }
-                        results = listOf(
-                            ImportSectionResult("Playback sync", detail.startsWith("OK"), detail)
-                        )
+                        // The Ask agent section probes the same way its
+                        // own Test connection button does, only when the
+                        // bundle actually filled it.
+                        if ("Ask agent" in appliedFields.map { SettingsImport.FIELD_SECTIONS[it] }) {
+                            val detail = com.connor.music_player.data.testAgentConnection(
+                                s.agentUrl.value, s.agentToken.value,
+                            )
+                            outcomes.add(
+                                ImportSectionResult("Ask agent", detail.startsWith("OK"), detail)
+                            )
+                        }
+                        results = outcomes
                         bundle = null
                     }
                     applying = false

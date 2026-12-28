@@ -23,7 +23,11 @@ data class Track(
     val mtimeMs: Long = 0,
     /** App-private cached embedded art, or the album folder's cover file. */
     val artworkPath: String? = null,
-    val replayGain: ReplayGainTags = ReplayGainTags()
+    val replayGain: ReplayGainTags = ReplayGainTags(),
+    /** Per-track Replay gain adjustment in dB, set from the now-playing
+     *  menu. Deliberate user intent for exactly this track; applies on
+     *  top of the ReplayGain leveling. 0 = no adjustment. */
+    val gainAdjustDb: Float = 0f
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("relPath", relPath)
@@ -42,6 +46,7 @@ data class Track(
         put("rgAlbumGain", replayGain.albumGainDb?.toDouble() ?: JSONObject.NULL)
         put("rgTrackPeak", replayGain.trackPeak?.toDouble() ?: JSONObject.NULL)
         put("rgAlbumPeak", replayGain.albumPeak?.toDouble() ?: JSONObject.NULL)
+        put("gainAdjustDb", gainAdjustDb.toDouble())
     }
 
     companion object {
@@ -63,7 +68,8 @@ data class Track(
                 albumGainDb = o.optFloatOrNull("rgAlbumGain"),
                 trackPeak = o.optFloatOrNull("rgTrackPeak"),
                 albumPeak = o.optFloatOrNull("rgAlbumPeak")
-            )
+            ),
+            gainAdjustDb = o.optDouble("gainAdjustDb", 0.0).toFloat()
         )
     }
 }

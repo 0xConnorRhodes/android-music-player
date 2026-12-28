@@ -59,7 +59,6 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     val dismissDp by app.settings.dismissSwipeDp.collectAsState()
     val rgMode by app.settings.replayGainMode.collectAsState()
-    val preampWith by app.settings.preampWithDb.collectAsState()
     val preampWithout by app.settings.preampWithoutDb.collectAsState()
     // Sync fields. Seeded from the store once; saved by the section's
     // Save button (the store is re-read per sync call, so saving is
@@ -73,6 +72,10 @@ fun SettingsScreen(
     var dbField by remember(couchDbName) { mutableStateOf(couchDbName) }
     var userField by remember(couchUser) { mutableStateOf(couchUser) }
     var passwordField by remember(couchUser) { mutableStateOf("") }
+    // The agent token is write-only on screen: the stored value never
+    // comes back; this buffer starts empty and writes through on every
+    // keystroke.
+    var agentTokenField by remember { mutableStateOf("") }
     val tracks by app.library.tracks.collectAsState()
     val syncing by app.catalogSyncing.collectAsState()
     val theme by app.settings.theme.collectAsState()
@@ -175,11 +178,6 @@ fun SettingsScreen(
                     Text(label)
                 }
             }
-            PreampRow(
-                label = "Preamp with ReplayGain",
-                value = preampWith,
-                onChange = { app.settings.setPreampWithDb(it); app.player.updateReplayGain() }
-            )
             PreampRow(
                 label = "Preamp without ReplayGain",
                 value = preampWithout,
@@ -322,14 +320,67 @@ fun SettingsScreen(
                 color = if (it == "OK") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error) }
 
             Spacer(Modifier.height(16.dp))
+            SettingHeading("Ask agent")
+            SettingNote(
+                "Sends a voice note or a typed message to your agent " +
+                    "from the now-playing screen, with the current song " +
+                    "as the context. Endpoint and token come from the " +
+                    "same agent send endpoint the other apps use."
+            )
+            // Write-through on every change: a paste followed by leaving
+            // Settings must not drop the value (no Done or focus-loss
+            // commit path exists here).
+            OutlinedTextField(
+                value = app.settings.agentUrl.collectAsState().value,
+                onValueChange = { app.settings.setAgentUrl(it) },
+                label = { Text("Endpoint URL") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+            )
+            OutlinedTextField(
+                value = agentTokenField,
+                onValueChange = {
+                    agentTokenField = it
+                    app.settings.setAgentToken(it)
+                },
+                label = { Text(if (app.settings.agentToken.value.isBlank()) "Token" else "Token (stored; type to replace)") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+            )
+            var agentTest by remember { mutableStateOf<String?>(null) }
+            var agentTesting by remember { mutableStateOf(false) }
+            androidx.compose.material3.TextButton(onClick = {
+                if (agentTesting) return@TextButton
+                agentTesting = true; agentTest = null
+                scope.launch {
+                    agentTest = com.connor.music_player.data.testAgentConnection(
+                        app.settings.agentUrl.value,
+                        agentTokenField.ifEmpty { app.settings.agentToken.value },
+                    )
+                    agentTesting = false
+                }
+            }) { Text(if (agentTesting) "Testing..." else "Test connection") }
+            agentTest?.let {
+                Text(
+                    it.replace("\n", " | "),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = if (it.startsWith("OK")) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.error,
+                )
+            }
+
+            Spacer(Modifier.height(16.dp))
             SettingHeading("Downloads")
-            var dlAll by remember { mutableStateOf(app.settings.downloadEverything) }
+            val dlAll by app.settings.downloadEverything.collectAsState()
             var low by remember { mutableStateOf(app.settings.lowStorage) }
             var cacheMb by remember { mutableStateOf(app.settings.cacheLimitMb) }
             Row(verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth().clickable { dlAll = !dlAll; app.settings.downloadEverything = dlAll }) {
+                modifier = Modifier.fillMaxWidth().clickable { app.settings.setDownloadEverything(!dlAll) }) {
                 Text("Download everything", Modifier.weight(1f))
-                Switch(checked = dlAll, onCheckedChange = { dlAll = it; app.settings.downloadEverything = it })
+                Switch(checked = dlAll,
+                    onCheckedChange = { app.settings.setDownloadEverything(it) })
             }
             Text(
                 "Downloads every track in the server catalog to this " +

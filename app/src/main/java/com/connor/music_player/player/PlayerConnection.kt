@@ -428,12 +428,12 @@ class PlayerConnection(
         val c = _controller.value
         val id = c?.currentMediaItem?.mediaId ?: queueStore.currentId()
         val track = id?.let { trackFor(it) }
-        val db = if (track == null) 0f else ReplayGain.effectiveGainDb(
+        val db = if (track == null) 0f else ReplayGain.finalGainDb(
             tags = track.replayGain,
             mode = settings.replayGainMode.value,
             context = playbackContext(),
-            preampWithDb = settings.preampWithDb.value,
-            preampWithoutDb = settings.preampWithoutDb.value
+            preampWithoutDb = settings.preampWithoutDb.value,
+            trackAdjustDb = track.gainAdjustDb
         )
         ReplayGainState.effectiveDb = db
         ReplayGainState.linearGain = ReplayGain.dbToLinear(db)

@@ -8,6 +8,9 @@ import com.connor.music_player.tags.ReplayGainMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
+/** App-wide color theme. SYSTEM follows the device dark mode. */
+enum class AppTheme { SYSTEM, DARK, LIGHT }
+
 /** SharedPreferences-backed settings, Podcasts-store style. */
 class SettingsStore(context: Context, cipher: SecretCipher = KeystoreCipher()) {
     private val prefs: SharedPreferences =
@@ -60,6 +63,17 @@ class SettingsStore(context: Context, cipher: SecretCipher = KeystoreCipher()) {
         val clamped = db.coerceIn(ReplayGain.PREAMP_MIN_DB, ReplayGain.PREAMP_MAX_DB)
         _preampWithoutDb.value = clamped
         prefs.edit { putFloat(KEY_PREAMP_WITHOUT, clamped) }
+    }
+
+    private val _theme = MutableStateFlow(
+        runCatching {
+            AppTheme.valueOf(prefs.getString(KEY_THEME, AppTheme.SYSTEM.name)!!)
+        }.getOrDefault(AppTheme.SYSTEM)
+    )
+    val theme: StateFlow<AppTheme> = _theme
+    fun setTheme(theme: AppTheme) {
+        _theme.value = theme
+        prefs.edit { putString(KEY_THEME, theme.name) }
     }
 
     // ---- server settings, entered once in Settings -----------------------
@@ -180,6 +194,7 @@ class SettingsStore(context: Context, cipher: SecretCipher = KeystoreCipher()) {
         private const val KEY_PREAMP_WITHOUT = "preampWithoutDb"
         private const val KEY_DEVICE_NAME = "deviceName"
         private const val KEY_DIAGNOSTICS = "diagnosticsEnabled"
+        private const val KEY_THEME = "theme"
         const val DEFAULT_SYNC_DB = "infra-music_player"
         private const val KEY_COUCH_URL = "couchUrl"
         private const val KEY_COUCH_DB = "couchDbName"

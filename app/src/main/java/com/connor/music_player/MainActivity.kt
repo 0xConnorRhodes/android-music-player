@@ -103,7 +103,8 @@ class MainActivity : ComponentActivity() {
         }
         requestNotificationPermissionIfNeeded()
         setContent {
-            MusicPlayerTheme {
+            val theme by App.get().settings.theme.collectAsState()
+            MusicPlayerTheme(theme) {
                 AppNav()
             }
         }

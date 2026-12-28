@@ -10,6 +10,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
+import com.connor.music_player.data.AppTheme
 
 // AntennaPod-style palette, shared with the Podcasts app: blue accent on
 // a cool light-gray surface (dark: #14171C background).
@@ -35,9 +36,16 @@ private val DarkColors = darkColorScheme(
     surfaceContainerHigh = Color(0xFF282E37)
 )
 
+/** The applied theme for a stored choice; pure so it is testable. */
+fun isDarkTheme(theme: AppTheme, systemDark: Boolean): Boolean = when (theme) {
+    AppTheme.SYSTEM -> systemDark
+    AppTheme.DARK -> true
+    AppTheme.LIGHT -> false
+}
+
 @Composable
-fun MusicPlayerTheme(content: @Composable () -> Unit) {
-    val darkTheme = isSystemInDarkTheme()
+fun MusicPlayerTheme(theme: AppTheme = AppTheme.SYSTEM, content: @Composable () -> Unit) {
+    val darkTheme = isDarkTheme(theme, isSystemInDarkTheme())
     val view = LocalView.current
     if (!view.isInEditMode) {
         SideEffect {

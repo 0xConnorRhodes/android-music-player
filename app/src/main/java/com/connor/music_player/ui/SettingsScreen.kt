@@ -37,6 +37,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.connor.music_player.App
+import com.connor.music_player.data.AppTheme
 import com.connor.music_player.data.ConnectionTest
 import com.connor.music_player.data.SettingsStore
 import com.connor.music_player.tags.ReplayGain
@@ -74,6 +75,7 @@ fun SettingsScreen(
     var passwordField by remember(couchUser) { mutableStateOf("") }
     val tracks by app.library.tracks.collectAsState()
     val syncing by app.catalogSyncing.collectAsState()
+    val theme by app.settings.theme.collectAsState()
 
     Scaffold(
         topBar = {
@@ -94,6 +96,31 @@ fun SettingsScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp)
         ) {
+            SettingHeading("Theme")
+            SettingNote(
+                "Colors for the whole app, applied immediately. System " +
+                    "follows the device's dark mode."
+            )
+            AppTheme.entries.forEach { t ->
+                val label = when (t) {
+                    AppTheme.SYSTEM -> "System"
+                    AppTheme.DARK -> "Dark"
+                    AppTheme.LIGHT -> "Light"
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { app.settings.setTheme(t) }
+                ) {
+                    RadioButton(
+                        selected = theme == t,
+                        onClick = { app.settings.setTheme(t) }
+                    )
+                    Text(label)
+                }
+            }
+
             SettingHeading("Player dismiss swipe")
             SettingNote(
                 "How far you drag the full player down before releasing " +

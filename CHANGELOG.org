@@ -1,3 +1,13 @@
+* Theme setting: System, Dark, or Light at the top of Settings
+
+Settings opens with a Theme section above the existing sections.
+It offers System, Dark, and Light, with System the default. The
+chosen theme applies to every screen of the app as soon as it is
+picked, with no relaunch, and System follows the device's dark
+mode. The choice persists across restarts. A test covers the
+persistence of the stored value and its mapping to the applied
+theme.
+
 * Search results fold and unfold from their section headings (v52)
 
 On the search screen, tapping a section heading (Songs, Albums,

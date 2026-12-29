@@ -1,4 +1,4 @@
-* "Download to SD card" setting
+* "Download to SD card" setting (v57)
 
 New toggle in Settings, Downloads: when it is on and the device has a
 removable SD card, new downloads land in the app's own folder on the

@@ -129,7 +129,7 @@ class App : Application() {
         library = LibraryStore(this)
         playlists = PlaylistStore(this)
         queue = QueueStore(this)
-        downloads = DownloadStore(this)
+        downloads = DownloadStore(this, { settings.sdCardDownloads.value })
         downloadQueue = MusicDownloadQueue(
             context = this,
             clientProvider = {
@@ -321,12 +321,13 @@ class App : Application() {
     }
 
     /**
-     * What the player opens for a track, in order: the download file,
-     * the stream-cache file, then the server stream URL. Null when the
+     * What the player opens for a track, in order: the download file
+     * (whichever location holds it, internal or SD card), the
+     * stream-cache file, then the server stream URL. Null when the
      * track is stored nowhere and no server is configured.
      */
     fun playbackUri(track: com.connor.music_player.data.Track): Uri? {
-        downloads.fileFor(track.relPath).takeIf { it.isFile }?.let {
+        downloads.storedFileFor(track.relPath)?.let {
             return Uri.fromFile(it)
         }
         downloads.cacheFileFor(track.relPath).takeIf { it.isFile }?.let {

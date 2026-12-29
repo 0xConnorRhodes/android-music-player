@@ -111,7 +111,9 @@ class MusicDownloadQueue(
         var changed = false
         for (job in jobs) {
             val track = job.track
-            if (store.fileFor(track.relPath).isFile) continue
+            // Already on this device, in either location: never
+            // re-download a copy into the other one.
+            if (store.storedFileFor(track.relPath) != null) continue
             val wantSize = if (job.useVariant) {
                 track.variant?.sizeBytes ?: track.sizeBytes
             } else track.sizeBytes
@@ -189,6 +191,15 @@ class MusicDownloadQueue(
         kick()
     }
 
+    /** Delete the partial (.part) file from every download location:
+     *  a paused or queued record may predate a toggle flip that moved
+     *  new downloads to the other one. */
+    private fun deletePartEverywhere(relPath: String) {
+        for (dir in store.downloadDirs()) {
+            File(dir, relPath + PART_SUFFIX).delete()
+        }
+    }
+
     /** Cancel and delete the partial file. */
     fun cancel(relPath: String) {
         val record = recordFor(relPath) ?: return
@@ -196,7 +207,7 @@ class MusicDownloadQueue(
             cancelRequested = relPath
         } else {
             scope.launch {
-                File(store.fileFor(relPath).path + PART_SUFFIX).delete()
+                deletePartEverywhere(relPath)
                 update(_records.value.filterNot { it.relPath == relPath })
             }
         }
@@ -210,7 +221,7 @@ class MusicDownloadQueue(
         if (record.status == DownloadStatus.DOWNLOADING) {
             cancelRequested = relPath
         }
-        File(store.fileFor(relPath).path + PART_SUFFIX).delete()
+        deletePartEverywhere(relPath)
         update(_records.value.filterNot { it.relPath == relPath })
     }
 
@@ -256,10 +267,14 @@ class MusicDownloadQueue(
             return
         }
         setStatus(record.relPath, DownloadStatus.DOWNLOADING, error = null)
+        // The destination is chosen when the download starts, so a
+        // toggle flip and a card (un)plug between enqueue and start
+        // are both honored; this download keeps writing to it once
+        // begun, across the storage-full retry too.
+        val dest = store.downloadDest(record.relPath)
         var retriedAfterEvict = false
         while (true) {
             try {
-                val dest = store.fileFor(record.relPath)
                 client.download(
                     record.relPath, record.useVariant, dest,
                     onProgress = { done, _ -> reportProgress(record.relPath, done) },
@@ -280,7 +295,7 @@ class MusicDownloadQueue(
                 when {
                     cancelRequested == record.relPath -> {
                         cancelRequested = null
-                        File(store.fileFor(record.relPath).path + PART_SUFFIX).delete()
+                        deletePartEverywhere(record.relPath)
                         update(_records.value.filterNot { it.relPath == record.relPath })
                     }
                     pauseRequested == record.relPath -> {

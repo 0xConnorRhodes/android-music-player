@@ -198,6 +198,20 @@ class SettingsStore(context: Context, cipher: SecretCipher = KeystoreCipher()) {
     var lowStorage: Boolean
         get() = prefs.getBoolean("lowStorage", false)
         set(v) { prefs.edit { putBoolean("lowStorage", v) } }
+
+    // New downloads land on the removable SD card (the app's own
+    // folder on the card, no storage permission needed) instead of
+    // internal storage. Default off: downloads have always gone to
+    // internal storage. Tracks already downloaded stay where they
+    // are; turning this off affects only new downloads.
+    private val _sdCardDownloads = MutableStateFlow(
+        prefs.getBoolean(KEY_SD_CARD_DOWNLOADS, false)
+    )
+    val sdCardDownloads: StateFlow<Boolean> = _sdCardDownloads
+    fun setSdCardDownloads(on: Boolean) {
+        _sdCardDownloads.value = on
+        prefs.edit { putBoolean(KEY_SD_CARD_DOWNLOADS, on) }
+    }
     var cacheLimitMb: Int
         get() = prefs.getInt("cacheLimitMb", 300)
         set(v) { prefs.edit { putInt("cacheLimitMb", v) } }
@@ -219,5 +233,6 @@ class SettingsStore(context: Context, cipher: SecretCipher = KeystoreCipher()) {
         private const val KEY_COUCH_DB = "couchDbName"
         private const val KEY_COUCH_USER = "couchUser"
         private const val KEY_COUCH_PASSWORD = "couchPassword"
+        private const val KEY_SD_CARD_DOWNLOADS = "sd_card_downloads"
     }
 }

@@ -154,6 +154,7 @@ class SettingsImportTest {
             "Agent endpoint URL" to " https://api.example.com/notes/send ",
             "Agent token" to "agtok-123",
             "Diagnostics enabled" to " true ",
+            "Download to SD card" to " true ",
         )
         val parsed = SettingsImport.parse(
             bundle(inputs.entries.joinToString(",") { "\"${it.key}\": \"${it.value}\"" })
@@ -186,6 +187,7 @@ class SettingsImportTest {
         "Agent endpoint URL" -> s.agentUrl.value
         "Agent token" -> s.agentToken.value
         "Diagnostics enabled" -> s.diagnosticsEnabled.value.toString()
+        "Download to SD card" -> s.sdCardDownloads.value.toString()
         else -> throw AssertionError(
             "FIELD_SECTIONS declares \"$name\" but the test cannot read it back."
         )
@@ -216,12 +218,12 @@ class SettingsImportTest {
                 "Server URL", "Database", "Username", "Password",
                 "Music server URL", "Music server token",
                 "Agent endpoint URL", "Agent token",
-                "Diagnostics enabled",
+                "Diagnostics enabled", "Download to SD card",
             ),
             SettingsImport.FIELD_SECTIONS.keys,
         )
         assertEquals(
-            setOf("Playback sync", "Server", "Ask agent", "Local diagnostics"),
+            setOf("Playback sync", "Server", "Ask agent", "Local diagnostics", "Downloads"),
             SettingsImport.FIELD_SECTIONS.values.toSet(),
         )
     }

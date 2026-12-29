@@ -7,6 +7,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.File
 
 /**
  * Queue persistence and the dead-process resume: records are stored
@@ -80,5 +81,30 @@ class DownloadQueueTest {
         val record = DownloadRecord(relPath = "A/b.flac", title = "B", size = 1)
         assertTrue(queue.waitingForWifi(record))
         assertTrue(!queue.waitingForWifi(record.copy(overrideNetwork = true)))
+    }
+
+    /** A track stored only on the SD card is already downloaded: the
+     *  queue never re-downloads a copy into the other location. */
+    @Test
+    fun enqueueSkipsATrackStoredOnlyOnTheCard() {
+        val ctx = context()
+        val card = File(ctx.cacheDir, "card-files").apply { mkdirs() }
+        val store = DownloadStore(ctx, sdCardDownloads = { true }, cardRoot = { card })
+        File(card, "downloads/A/b.flac").let {
+            it.parentFile?.mkdirs(); it.writeText("x")
+        }
+        val settings = SettingsStore(ctx, PlainCipher())
+        val queue = MusicDownloadQueue(
+            context = ctx,
+            clientProvider = { null },
+            store = store,
+            library = LibraryStore(ctx),
+            settings = settings,
+            startService = { }
+        )
+        queue.enqueue(
+            listOf(DownloadJob(ManifestTrack("A/b.flac", 1, 1, null, "Album"), false))
+        )
+        assertTrue(queue.records.value.isEmpty())
     }
 }

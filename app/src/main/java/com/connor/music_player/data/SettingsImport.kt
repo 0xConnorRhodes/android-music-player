@@ -54,6 +54,7 @@ object SettingsImport {
         "Agent endpoint URL" to "Ask agent",
         "Agent token" to "Ask agent",
         "Diagnostics enabled" to "Local diagnostics",
+        "Download to SD card" to "Downloads",
     )
 
     /** Parses and validates bundle text. Throws [WrongAppException]
@@ -119,6 +120,16 @@ object SettingsImport {
                     val parsed = value.trim().toBooleanStrictOrNull()
                     if (parsed != null) {
                         store.setDiagnosticsEnabled(parsed)
+                        applied.add(name)
+                    }
+                }
+                // The Download to SD card toggle from the settings
+                // page, the same plain-boolean rule as diagnostics:
+                // only a true or false applies.
+                "Download to SD card" -> {
+                    val parsed = value.trim().toBooleanStrictOrNull()
+                    if (parsed != null) {
+                        store.setSdCardDownloads(parsed)
                         applied.add(name)
                     }
                 }

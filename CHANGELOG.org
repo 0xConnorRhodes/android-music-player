@@ -1,3 +1,29 @@
+* "Download to SD card" setting
+
+New toggle in Settings, Downloads: when it is on and the device has a
+removable SD card, new downloads land in the app's own folder on the
+card (Android/data/com.connor.music_player/files on the card volume),
+which needs no storage permission. When it is off, or no card is
+mounted, new downloads go to internal storage exactly as before, and
+the setting's summary says plainly which of the three cases applies
+while it is on. The toggle defaults to off, persists across restarts,
+and takes effect in the running process: the download queue picks the
+location when each download starts, so a flip or a card (un)plug is
+honored without a relaunch. Tracks already downloaded stay where they
+are, and nothing migrates.
+
+A library can now span both locations, so every part that reads or
+removes stored audio covers them: the downloaded badge and the
+Downloaded only filter, playback resolution (the download file from
+either location, then the stream cache, then the server), the offline
+queue, the catalog sync's planner view, and deletes. Remove-download
+and delete-all clear the card copies the same as internal ones, and a
+cancel or a removed queue entry deletes its partial from whichever
+location holds it. The Settings footprint line counts downloads in
+both locations. A track stored in one location is never re-downloaded
+into the other. The settings import accepts a "Download to SD card"
+field, applied like the settings page toggle.
+
 * Playlist tracks no longer respond to horizontal swipes (v56)
 
 Swiping a playlist track row left or right does nothing: no removal,

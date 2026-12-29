@@ -25,6 +25,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,10 +40,13 @@ import androidx.compose.ui.unit.dp
 import com.connor.music_player.App
 import com.connor.music_player.data.AppTheme
 import com.connor.music_player.data.ConnectionTest
+import com.connor.music_player.data.DownloadLocation
 import com.connor.music_player.data.SettingsStore
 import com.connor.music_player.tags.ReplayGain
 import com.connor.music_player.tags.ReplayGainMode
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Settings, Podcasts shape: one scrollable screen, a titleSmall heading
@@ -399,11 +403,43 @@ fun SettingsScreen(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            // "Download to SD card": on and a removable card mounted,
+            // new downloads land in the app's own folder on the card;
+            // off or no card, internal storage. The summary names the
+            // case that applies. Card presence is re-checked when the
+            // toggle flips; a card inserted while this screen stays
+            // open is picked up on the next flip.
+            val sdCardOn by app.settings.sdCardDownloads.collectAsState()
+            var cardPresent by remember { mutableStateOf(false) }
+            LaunchedEffect(sdCardOn) {
+                cardPresent = withContext(Dispatchers.IO) {
+                    DownloadLocation.cardRoot(app) != null
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().clickable {
+                    app.settings.setSdCardDownloads(!sdCardOn)
+                }) {
+                Text("Download to SD card", Modifier.weight(1f))
+                Switch(checked = sdCardOn,
+                    onCheckedChange = { app.settings.setSdCardDownloads(it) })
+            }
+            Text(
+                when {
+                    !sdCardOn -> "Off: new downloads go to internal storage."
+                    cardPresent -> "New downloads go to the app's folder on " +
+                        "the SD card. Tracks already downloaded stay put."
+                    else -> "No SD card found: new downloads go to internal " +
+                        "storage until one is inserted."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
             Text("Stream cache limit: $cacheMb MB", style = MaterialTheme.typography.bodyMedium)
             Slider(value = cacheMb.toFloat(), onValueChange = { cacheMb = it.toInt(); app.settings.cacheLimitMb = cacheMb },
                 valueRange = 50f..2000f, modifier = Modifier.fillMaxWidth())
             val store = remember { com.connor.music_player.data.DownloadStore(app) }
-            val dlBytes = remember { store.downloadsDir.walkTopDown().filter { it.isFile }.sumOf { it.length() } }
+            val dlBytes = remember { store.downloadedBytes() }
             val cacheBytes = remember { store.cacheDir.walkTopDown().filter { it.isFile }.sumOf { it.length() } }
             Text("Downloads: ${dlBytes / 1048576} MB, stream cache: ${cacheBytes / 1048576} MB",
                 style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))

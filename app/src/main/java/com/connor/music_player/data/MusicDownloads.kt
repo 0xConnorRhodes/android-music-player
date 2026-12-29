@@ -142,28 +142,70 @@ fun downloadedMarkerVisible(badge: TrackBadge, downloadEverything: Boolean): Boo
  * stream-cache/<relPath> the rolling stream cache. Both key on
  * relPath; nothing on device can collide, and a delete clears whole
  * directories.
+ *
+ * A library can span a second location: with the Download to SD card
+ * toggle on and a removable card mounted, new downloads land in the
+ * app's downloads folder on the card ([DownloadLocation]); with the
+ * toggle off or no card present they land in downloadsDir as before.
+ * Everything that reads covers both locations ([storedFileFor],
+ * [badge], [localDownloads], [deleteLocal], [deleteAll]), so a track
+ * is found and removed wherever it sits and existing downloads never
+ * orphan when the toggle flips. The stream cache stays internal.
  */
-class DownloadStore(context: Context) {
+class DownloadStore(
+    context: Context,
+    /** Where new downloads write: on when the Settings toggle is on.
+     *  Read per download, so a flip takes effect in the running
+     *  process. */
+    private val sdCardDownloads: () -> Boolean = { false },
+    /** The app's files dir on the removable card, resolved live so a
+     *  card inserted or removed mid-session is honored at once. */
+    private val cardRoot: () -> File? = { DownloadLocation.cardRoot(context) },
+) {
     val downloadsDir = File(context.filesDir, "downloads").apply { mkdirs() }
     val cacheDir = File(context.filesDir, "stream-cache").apply { mkdirs() }
+
+    /** The downloads dir on a removable SD card, when one is mounted.
+     *  Resolved regardless of the toggle: reads must find card copies
+     *  written while it was on. */
+    val cardDownloadsDir: File? get() = cardRoot()?.let { File(it, "downloads") }
+
+    /** Every dir downloads may live in: internal first (its copy wins
+     *  when both hold one), then the card. */
+    fun downloadDirs(): List<File> = listOfNotNull(downloadsDir, cardDownloadsDir)
+
     fun fileFor(relPath: String) = File(downloadsDir, relPath)
     fun cacheFileFor(relPath: String) = File(cacheDir, relPath)
 
+    /** Where a new download for [relPath] writes: the card when the
+     *  toggle is on and a card is mounted, else internal storage. */
+    fun downloadDest(relPath: String): File =
+        File(DownloadLocation.choose(sdCardDownloads(), cardDownloadsDir, downloadsDir), relPath)
+
+    /** The stored download for [relPath], whichever location holds it
+     *  (the internal copy wins when both exist). Null when nowhere. */
+    fun storedFileFor(relPath: String): File? =
+        downloadDirs().map { File(it, relPath) }.firstOrNull { it.isFile }
+
     fun badge(relPath: String, downloading: Set<String>): TrackBadge = when {
         relPath in downloading -> TrackBadge.DOWNLOADING
-        fileFor(relPath).exists() -> TrackBadge.DOWNLOADED
+        storedFileFor(relPath) != null -> TrackBadge.DOWNLOADED
         cacheFileFor(relPath).exists() -> TrackBadge.CACHED
         else -> TrackBadge.NOT_DOWNLOADED
     }
     /** Offline queue: skip tracks neither downloaded nor cached. */
     fun playableOffline(relPaths: List<String>) =
-        relPaths.filter { fileFor(it).exists() || cacheFileFor(it).exists() }
+        relPaths.filter {
+            downloadDirs().any { dir -> File(dir, it).isFile } ||
+                cacheFileFor(it).exists()
+        }
 
     /** Everything stored locally, by relPath: the planner's view of
-     *  what this phone holds. */
+     *  what this phone holds. Card copies are included; when one
+     *  relpath exists in both locations the internal copy wins. */
     fun localDownloads(): Map<String, LocalDownload> {
         val out = mutableMapOf<String, LocalDownload>()
-        for (root in listOf(downloadsDir to true, cacheDir to false)) {
+        for (root in downloadDirs().map { it to true } + listOf(cacheDir to false)) {
             root.first.walkTopDown().filter { it.isFile && !it.name.endsWith(".part") }.forEach { f ->
                 val rel = f.relativeTo(root.first).path
                 if (!out.containsKey(rel)) {
@@ -179,10 +221,11 @@ class DownloadStore(context: Context) {
         return out
     }
 
-    /** Remove one stored track (download or cache copy) and prune the
-     *  empty parent directories it leaves behind. */
+    /** Remove one stored track (download or cache copy) from every
+     *  location and prune the empty parent directories it leaves
+     *  behind. */
     fun deleteLocal(relPath: String) {
-        for (dir in listOf(downloadsDir, cacheDir)) {
+        for (dir in downloadDirs() + cacheDir) {
             var f = File(dir, relPath)
             if (f.delete()) {
                 var parent = f.parentFile
@@ -196,13 +239,25 @@ class DownloadStore(context: Context) {
         }
     }
 
+    /** Bytes of finished downloads across every location, for the
+     *  Settings footprint line and the delete-all confirmation. */
+    fun downloadedBytes(): Long =
+        downloadDirs().sumOf { dir ->
+            dir.walkTopDown().filter { it.isFile && !it.name.endsWith(".part") }
+                .sumOf { it.length() }
+        }
+
     fun evictCache(limitBytes: Long) {
         val entries = cacheDir.walkTopDown().filter { it.isFile && !it.name.endsWith(".part") }.map {
             Triple(it.relativeTo(cacheDir).path, it.length(), it.lastModified())
         }.toList()
         DownloadPlanner.cacheEvictions(entries, limitBytes).forEach { File(cacheDir, it).delete() }
     }
-    fun deleteAll() { downloadsDir.deleteRecursively(); cacheDir.deleteRecursively() }
+    fun deleteAll() {
+        downloadsDir.deleteRecursively()
+        cacheDir.deleteRecursively()
+        cardDownloadsDir?.deleteRecursively()
+    }
     fun deleteAllCache() { cacheDir.deleteRecursively(); cacheDir.mkdirs() }
 }
 

@@ -325,7 +325,7 @@ every playlist, and out of the play queue (playback stops when the
 deleted song is the one playing). A song whose deletion is already
 in flight offers no second Delete.
 
-The deletion itself happens on mainframe: a new executor in
+The deletion itself happens server-side: a new executor in
 api-example-com watches for the requests, deletes the file
 from the music library (and its album folder when that empties),
 strips the song from every playlist document, and runs the library
@@ -931,7 +931,7 @@ which is the property the whole v1–v3 push apparatus was chasing; the
 old signed-verification flow (Ed25519, expiry, replay guard), the ntfy
 distributor registration, the SHORT_SERVICE hold, the FSI trampoline +
 relay, and the /music registration/report client are all deleted
-together with the backend module (archived on mainframe). The app
+together with the backend module (archived on the server host). The app
 carries no API token anymore - only the CouchDB credentials for the
 catalog/playlist/now-playing sync it always did.
 

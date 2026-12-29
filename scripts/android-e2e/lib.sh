@@ -1256,7 +1256,7 @@ _E2E_DEV_USERROT=""
 # `podcasts_disable_sync` switch the podcasts scenarios set; the previous
 # value is saved). On a real device only: wake and unlock, lock the
 # display to portrait (scenarios are written against the portrait pool
-# AVD; the test phone lies on its side on mainframe with auto-rotate on,
+# AVD; the test phone lies on its side on its host with auto-rotate on,
 # and in landscape its first run timed out on the first dump assertion),
 # mute media volume (the fixture tones are loud; previous value saved)
 # and lift app-idle (an APK installed over adb and never tapped by a user

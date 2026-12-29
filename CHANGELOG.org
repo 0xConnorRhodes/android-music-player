@@ -1,4 +1,4 @@
-* Share diagnostics opens the share sheet again (v59)
+* Share diagnostics opens the share sheet again (v60)
 
 Tapping Share diagnostics crashed the app on v58 with a
 StringIndexOutOfBoundsException inside FileProvider before the share

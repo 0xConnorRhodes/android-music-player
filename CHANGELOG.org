@@ -1,3 +1,7 @@
+* Diagnostics can be shared from Settings
+
+The Local diagnostics section in Settings gained a Share diagnostics button. It opens the Android share sheet with the diagnostics files as they exist when the button is tapped: the events file and the crash record, so the diagnostics a device has recorded can be sent from the app into any other app. When the events log has rotated, both generations go out. When nothing has been recorded yet, the screen shows that state instead of sharing nothing.
+
 * "Download to SD card" setting (v57)
 
 New toggle in Settings, Downloads: when it is on and the device has a

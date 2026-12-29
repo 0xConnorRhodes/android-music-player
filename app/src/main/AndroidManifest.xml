@@ -84,6 +84,18 @@
             android:exported="true"
             android:grantUriPermissions="false" />
 
+        <!-- Share diagnostics: read-only URIs for the telemetry files
+             under the diagnostics dir (Podcasts pattern). -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.diagnosticsprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/diagnostics_paths" />
+        </provider>
+
         <activity
             android:name=".AdbImportActivity"
             android:exported="true"

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Telemetry shares through a FileProvider. The diagnostics dir is
+     the app-specific external files dir when available and the
+     internal files dir as the fallback, so both roots are declared:
+     the events files under telemetry/ and the crash record at the
+     root of either. -->
+<paths>
+    <external-files-path name="events" path="telemetry/" />
+    <external-files-path name="crash" path="last_crash.json" />
+    <files-path name="events_internal" path="telemetry/" />
+    <files-path name="crash_internal" path="last_crash.json" />
+</paths>

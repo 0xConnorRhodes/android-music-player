@@ -183,16 +183,27 @@ class Telemetry(
         val ts: String,
     )
 
-    private companion object {
-        const val TAG = "Telemetry"
-        const val CRASH_FILE = "last_crash.json"
-        const val COALESCE_MS = 75L
-        const val MAX_BATCH = 64
-        val dispatcher = Executors.newSingleThreadExecutor { r ->
+    companion object {
+        private const val TAG = "Telemetry"
+        private const val CRASH_FILE = "last_crash.json"
+        private const val COALESCE_MS = 75L
+        private const val MAX_BATCH = 64
+        private val dispatcher = Executors.newSingleThreadExecutor { r ->
             Thread(r, "telemetry").apply {
                 isDaemon = true
                 priority = Thread.NORM_PRIORITY - 1
             }
         }.asCoroutineDispatcher()
+
+        /** The diagnostics files under an app files dir that are safe
+         *  to share: the rotated events file, then the current one,
+         *  then the crash record, each only when it exists. Missing
+         *  files stay absent and are never turned into empty ones. */
+        fun shareableDiagnosticsFiles(dir: File): List<File> =
+            listOfNotNull(
+                File(dir, "telemetry/${TelemetryLogWriter.ROTATED_NAME}").takeIf { it.exists() },
+                File(dir, "telemetry/${TelemetryLogWriter.CURRENT_NAME}").takeIf { it.exists() },
+                File(dir, CRASH_FILE).takeIf { it.exists() },
+            )
     }
 }

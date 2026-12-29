@@ -1,5 +1,7 @@
 package com.connor.music_player.ui
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -21,8 +23,11 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -34,6 +39,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -44,6 +50,8 @@ import com.connor.music_player.data.DownloadLocation
 import com.connor.music_player.data.SettingsStore
 import com.connor.music_player.tags.ReplayGain
 import com.connor.music_player.tags.ReplayGainMode
+import com.connor.music_player.telemetry.Telemetry
+import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -60,6 +68,8 @@ fun SettingsScreen(
     pendingImportUri: String? = null,
 ) {
     val app = App.get()
+    val context = LocalContext.current
+    val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val dismissDp by app.settings.dismissSwipeDp.collectAsState()
     val rgMode by app.settings.replayGainMode.collectAsState()
@@ -85,6 +95,7 @@ fun SettingsScreen(
     val theme by app.settings.theme.collectAsState()
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
                 title = { Text("Settings") },
@@ -502,6 +513,42 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+
+            // Share the diagnostics files as they exist right now;
+            // nothing recorded yet shows its own state instead of
+            // sharing nothing.
+            TextButton(onClick = {
+                scope.launch {
+                    val files = withContext(Dispatchers.IO) {
+                        Telemetry.shareableDiagnosticsFiles(app.telemetry.diagnosticsDir)
+                    }
+                    if (files.isEmpty()) {
+                        snackbar.showSnackbar("No diagnostics file yet")
+                        return@launch
+                    }
+                    val uris = ArrayList<Uri>(files.size)
+                    for (file in files) {
+                        uris.add(
+                            FileProvider.getUriForFile(
+                                context,
+                                context.packageName + ".diagnosticsprovider",
+                                file,
+                            ),
+                        )
+                    }
+                    val send = if (uris.size == 1) {
+                        Intent(Intent.ACTION_SEND)
+                            .setType("application/json")
+                            .putExtra(Intent.EXTRA_STREAM, uris[0])
+                    } else {
+                        Intent(Intent.ACTION_SEND_MULTIPLE)
+                            .setType("application/json")
+                            .putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                    }
+                    send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    context.startActivity(Intent.createChooser(send, null))
+                }
+            }) { Text("Share diagnostics") }
 
             Spacer(Modifier.height(16.dp))
             SettingHeading("Library")

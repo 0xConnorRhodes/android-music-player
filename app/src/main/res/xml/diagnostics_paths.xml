@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Telemetry shares through a FileProvider. The diagnostics dir is
-     the app-specific external files dir when available and the
-     internal files dir as the fallback, so both roots are declared:
-     the events files under telemetry/ and the crash record at the
-     root of either. -->
+<!-- Telemetry shares through a FileProvider. Roots must be ancestor
+     directories of the shared files (Podcasts pattern): declaring
+     last_crash.json itself as a root made FileProvider take
+     substring(root.length() + 1) on a path equal to the root and
+     crash. The diagnostics dir holds telemetry/ and the crash
+     record, so it is the declared root, external first and the
+     internal files dir as the fallback. -->
 <paths>
-    <external-files-path name="events" path="telemetry/" />
-    <external-files-path name="crash" path="last_crash.json" />
-    <files-path name="events_internal" path="telemetry/" />
-    <files-path name="crash_internal" path="last_crash.json" />
+    <external-files-path name="diagnostics" path="." />
+    <files-path name="diagnostics_internal" path="." />
 </paths>

@@ -1,3 +1,18 @@
+* Share diagnostics opens the share sheet again (v59)
+
+Tapping Share diagnostics crashed the app on v58 with a
+StringIndexOutOfBoundsException inside FileProvider before the share
+sheet could appear. diagnostics_paths.xml declared last_crash.json
+itself as a share root, but a root must be an ancestor directory of
+the shared files: when the crash record was shared, FileProvider cut
+the file's path off at the root's length plus one and ran off the end
+of the string. The events file shared fine, the crash record never
+did. The declared roots are now the diagnostics directory itself
+(external first, internal files dir as the fallback), so both file
+locations resolve under them, and a unit test resolves the share URIs
+for the real telemetry and crash file locations the way the share
+handler does.
+
 * Diagnostics can be shared from Settings (v58)
 
 The Local diagnostics section in Settings gained a Share diagnostics button. It opens the Android share sheet with the diagnostics files as they exist when the button is tapped: the events file and the crash record, so the diagnostics a device has recorded can be sent from the app into any other app. When the events log has rotated, both generations go out. When nothing has been recorded yet, the screen shows that state instead of sharing nothing.

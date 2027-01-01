@@ -1,5 +1,6 @@
 package com.connor.music_player.sync
 
+import com.connor.music_player.data.Tls
 import okhttp3.Credentials
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -28,6 +29,7 @@ class CouchApi(
     private val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
+        .apply { Tls.configure(this) }
         .build(),
     private val config: () -> SyncConfig? = { null }
 ) {

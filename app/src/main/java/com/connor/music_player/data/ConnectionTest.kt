@@ -18,6 +18,7 @@ object ConnectionTest {
     private val httpClient = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
+        .apply { Tls.configure(this) }
         .build()
 
     /** GET the database info document with HTTP Basic auth, the same

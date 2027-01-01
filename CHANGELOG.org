@@ -1,3 +1,23 @@
+* Modern TLS for connections on Android 7 through 9
+
+Connections to the sync server from Android 7 through 9 died inside
+the TLS handshake: the server's certificate renewed on 2026-12-31 with
+an ECDSA P-384 signature those Android versions cannot negotiate, and
+their built-in root store also misses the current generation of root
+certificates. Settings Test connection reported SSLHandshakeException,
+and catalog sync, downloads, streaming, and agent send failed the same
+way. The app now bundles a current TLS implementation (Conscrypt) and
+the root certificate set Mozilla ships in Firefox, and below Android
+10 it uses both for every connection it makes: the sync and probe
+clients, the agent send client, the CouchDB sync client, and the music
+server requests including streaming. Certificate and hostname
+verification are unchanged; nothing is trusted blindly. Android 10 and
+newer keep the platform TLS stack exactly as it was. The bundled roots
+come from the curl project's repackaging of Mozilla's certificate
+list, hash-verified against the publisher's checksum, and
+docs/bundled-tls-roots.md records where they come from and how to
+refresh them.
+
 * Share diagnostics opens the share sheet again (v60)
 
 Tapping Share diagnostics crashed the app on v58 with a

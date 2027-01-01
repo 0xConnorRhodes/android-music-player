@@ -84,6 +84,7 @@ val agentHttpClient: OkHttpClient = OkHttpClient.Builder()
     .connectTimeout(AgentSendDefaults.CONNECT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
     .writeTimeout(AgentSendDefaults.WRITE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
     .readTimeout(AgentSendDefaults.READ_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+    .apply { Tls.configure(this) }
     .build()
 
 /** Multipart body exactly as the endpoint's contract reads it: the

@@ -6,6 +6,7 @@ import android.net.Uri
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.SystemClock
+import com.connor.music_player.data.ConnectionTest
 import com.connor.music_player.data.DownloadEngine
 import com.connor.music_player.data.MusicDownloadQueue
 import com.connor.music_player.data.NetworkGate
@@ -17,6 +18,7 @@ import com.connor.music_player.data.PendingDelete
 import com.connor.music_player.data.PlaylistStore
 import com.connor.music_player.data.QueueStore
 import com.connor.music_player.data.SettingsStore
+import com.connor.music_player.data.Tls
 import com.connor.music_player.player.PlayerConnection
 import com.connor.music_player.telemetry.Telemetry
 import com.connor.music_player.sync.CatalogSyncWorker
@@ -92,6 +94,10 @@ class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // Conscrypt + bundled CA roots before anything in the process
+        // can open a connection: Android 7 cannot TLS to modern servers
+        // without them (see data/Tls.kt).
+        Tls.install(this)
         // Debug builds only: flag main-thread disk IO in logcat
         // (StrictMode) - the cold-start e2e scenario asserts on these.
         // See apps/android/learnings/cold-start-main-thread-io.md.

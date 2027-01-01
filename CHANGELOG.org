@@ -1,4 +1,4 @@
-* Modern TLS for connections on Android 7 through 9
+* Modern TLS for connections on Android 7 through 9 (v61)
 
 Connections to the sync server from Android 7 through 9 died inside
 the TLS handshake: the server's certificate renewed on 2026-12-31 with
